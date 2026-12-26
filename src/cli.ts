@@ -16,7 +16,7 @@ import { DEFAULT_SUMMARY_WIDTH, compileBundle } from './compile/manifest.ts'
 import { estimateTokens } from './compile/tokens.ts'
 import { serveMcp } from './mcp/lazy.ts'
 import { createReadCache, withReader } from './db/readcache.ts'
-import { redactDsn } from './client/dsn.ts'
+import { redactDsn, resolveDsn } from './client/dsn.ts'
 import { serve } from './server/http.ts'
 import { drain, untilSignal } from './server/lifecycle.ts'
 import { ensureSource, loadSources } from './server/sources.ts'
@@ -867,7 +867,7 @@ const runGc: Command = async (_positionals, flags) => {
 }
 
 const runMcp: Command = async (positionals, flags) => {
-  const dsn = positionalAt(withDsn(positionals), 1, 'dsn')
+  const dsn = resolveDsn(positionals[1])
 
   console.error(`langonrock mcp serving ${redactDsn(dsn)} over stdio`)
   await serveMcp(dsn, { databaseTools: flags['database-tools'] === true })

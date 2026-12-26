@@ -1,4 +1,10 @@
-import { lstatSync, mkdirSync, rmSync } from 'node:fs'
+import {
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync
+} from 'node:fs'
 import { dirname } from 'node:path'
 
 import { tryLock } from '../db/platform.ts'
@@ -10,31 +16,62 @@ interface Drainable {
   stop: (closeActiveConnections?: boolean) => Promise<void>
 }
 
+export interface SocketClaim {
+  /** Records the socket just bound, so that a later daemon can recognise it. */
+  bound: () => void
+  release: () => void
+  refusal: (cause: unknown) => unknown
+}
+
+function identityOf(path: string): string | undefined {
+  const found = lstatSync(path, { throwIfNoEntry: false })
+
+  return found?.isSocket() === true
+    ? `${found.ino}:${found.birthtimeMs}`
+    : undefined
+}
+
 /**
  * A socket file outlives a daemon that was killed, and nothing in the file says
- * whether anyone still listens. The kernel drops a lock when its owner dies, so
- * holding the lock proves that a leftover socket is dead and safe to remove.
+ * whether anyone still listens. The kernel drops a lock when its owner dies. So
+ * a socket is dead when this lock is free and the lock file names that socket.
+ * Any other socket may belong to a live program, and it stays.
  */
-export function claimSocket(path: string): () => void {
+export function claimSocket(path: string): SocketClaim {
+  const record = `${path}.lock`
+
   mkdirSync(dirname(path), { recursive: true })
 
-  const release = tryLock(`${path}.lock`)
+  const unlock = tryLock(record)
 
-  if (release === undefined) {
+  if (unlock === undefined) {
     throw new Error(`another langonrock daemon already serves ${path}`)
   }
 
-  if (lstatSync(path, { throwIfNoEntry: false })?.isSocket() === true) {
+  const identity = identityOf(path)
+
+  if (identity !== undefined && identity === readFileSync(record, 'utf8')) {
     rmSync(path)
   }
 
   let held = true
 
-  return () => {
-    if (held) {
-      held = false
-      release()
-    }
+  return {
+    bound: () => writeFileSync(record, identityOf(path) ?? ''),
+    release: () => {
+      if (held) {
+        held = false
+        unlock()
+      }
+    },
+    refusal: cause =>
+      (cause as NodeJS.ErrnoException).code === 'EADDRINUSE'
+        ? new Error(
+            `cannot listen on ${path}: another program may use it. ` +
+              'If nothing listens there, delete the file',
+            { cause }
+          )
+        : cause
   }
 }
 

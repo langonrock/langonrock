@@ -7,7 +7,8 @@ const ANSWER_MS = 5000
 /**
  * The SDK transport ignores the end of its input, so a server would outlive the
  * client that started it. This resolves when the input ends, after the requests
- * already received have their answers or `answerMs` runs out.
+ * already received have their answers or `answerMs` runs out. It also resolves
+ * when the transport closes itself, because its input never ends after that.
  *
  * Call it after the server connects: it wraps the handlers the server installs.
  */
@@ -19,6 +20,7 @@ export function untilInputEnds(
   const unanswered = new Set<RequestId>()
   const receive = transport.onmessage
   const send = transport.send.bind(transport)
+  const closed = transport.onclose
   let answered = (): void => undefined
 
   transport.onmessage = (message, extra) => {
@@ -39,6 +41,11 @@ export function untilInputEnds(
   }
 
   return new Promise(resolve => {
+    transport.onclose = () => {
+      closed?.()
+      resolve()
+    }
+
     input.once('end', () => {
       const timer = setTimeout(resolve, answerMs)
 

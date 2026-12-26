@@ -14,6 +14,7 @@ import type { SearchOptions, TenantIndex } from '../search/tenant.ts'
 import type { GetOptions } from '../types.ts'
 import type { TenantReader } from '../store/reader.ts'
 import type { PutResult } from '../store/contracts.ts'
+import type { SocketClaim } from './lifecycle.ts'
 import type { Grant } from './tokens.ts'
 
 export type LangonrockServer = ReturnType<typeof Bun.serve>
@@ -348,7 +349,7 @@ async function toResponse(request: Request, cause: unknown): Promise<Response> {
 
   return errorResponse(
     cause,
-    `${request.method} ${new URL(request.url).pathname}`
+    `${request.method} ${URL.parse(request.url)?.pathname ?? 'malformed url'}`
   )
 }
 
@@ -517,15 +518,19 @@ function listenerFor(options: ServeOptions): Record<string, unknown> {
 }
 
 function listen(
-  release: (() => void) | undefined,
+  claim: SocketClaim | undefined,
   options: Parameters<typeof Bun.serve>[0]
 ): LangonrockServer {
   try {
-    return Bun.serve(options)
-  } catch (cause) {
-    release?.()
+    const server = Bun.serve(options)
 
-    throw cause
+    claim?.bound()
+
+    return server
+  } catch (cause) {
+    claim?.release()
+
+    throw claim === undefined ? cause : claim.refusal(cause)
   }
 }
 
@@ -535,11 +540,13 @@ export function serve(options: ServeOptions): LangonrockServer {
   assertSafeToBind(options, tokens)
 
   const cache = options.readers ?? createReadCache(options.root)
-  const release =
+  const claim =
     options.unix === undefined ? undefined : claimSocket(options.unix)
 
-  const server = listen(release, {
+  const server = listen(claim, {
     ...listenerFor(options),
+    // Outside production Bun answers a crash with source code and paths.
+    development: false,
     // A backstop against something absurd, not the concept limit. The route
     // reads the body and answers 413 itself, which keeps the status and the
     // message the same everywhere and leaves nothing unread on the socket.
@@ -549,7 +556,11 @@ export function serve(options: ServeOptions): LangonrockServer {
     idleTimeout: IDLE_TIMEOUT_S,
     fetch: async request => {
       try {
-        const { pathname } = new URL(request.url)
+        const pathname = URL.parse(request.url)?.pathname
+
+        if (pathname === undefined) {
+          throw new HttpError(400, 'the request url or host is malformed')
+        }
 
         if (pathname === '/healthz') {
           return healthResponse(request, tokens)
@@ -594,7 +605,7 @@ export function serve(options: ServeOptions): LangonrockServer {
 
     await stop(close)
     cache.close()
-    release?.()
+    claim?.release()
   }
 
   return server

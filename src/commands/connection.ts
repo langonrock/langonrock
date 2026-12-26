@@ -1,6 +1,8 @@
 import { open } from '../client/connection.ts'
 import { redactDsn, resolveDsn } from '../client/dsn.ts'
 
+const SCHEME = /^[a-z][a-z+]*:/i
+
 /**
  * Commands take the connection string as their first argument or, when that
  * argument is not one, from the environment. A token in the environment stays
@@ -9,13 +11,13 @@ import { redactDsn, resolveDsn } from '../client/dsn.ts'
 export function withDsn(positionals: string[]): string[] {
   const [command = '', ...rest] = positionals
 
-  return rest[0]?.includes('://') === true
+  return SCHEME.test(rest[0] ?? '')
     ? positionals
     : [command, resolveDsn(), ...rest]
 }
 
 export async function pingCommand(positionals: string[]): Promise<number> {
-  const dsn = withDsn(positionals)[1] ?? ''
+  const dsn = resolveDsn(positionals[1])
   const connection = open(dsn)
   const started = performance.now()
 

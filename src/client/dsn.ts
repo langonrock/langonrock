@@ -36,7 +36,7 @@ const WINDOWS_DRIVE = /^([a-z+]+:)\/*([A-Za-z]:[\\/].*)$/
 export function redactDsn(dsn: string): string {
   return dsn
     .replace(/([?&]token=)[^&#]*/gi, '$1***')
-    .replace(/(:\/\/[^/?#@]*:)[^/?#@]*@/, '$1***@')
+    .replace(/^((?:langonrock|okf\+https?):\/*:?).*@/i, '$1***@')
 }
 
 function optional(value: string | null): string | undefined {

@@ -106,6 +106,35 @@ describe.if(ON_POSIX)('the daemon', () => {
     expect(await Bun.file(socket()).text()).toBe('precious')
   })
 
+  test('never takes the socket of a live listener that holds no lock', async () => {
+    await Bun.write(`${root}/data/.keep`, '')
+
+    const other = Bun.serve({
+      unix: socket(),
+      fetch: () => new Response('other')
+    })
+
+    try {
+      expect(() => serve({ root, unix: socket() })).toThrow('delete the file')
+      expect(await (await fetch('http://x/', { unix: socket() })).text()).toBe(
+        'other'
+      )
+    } finally {
+      await other.stop(true)
+    }
+  })
+
+  test('refuses a live daemon whose lock file was cleaned away', async () => {
+    await untilReady(daemon())
+    await rm(`${socket()}.lock`)
+
+    const second = daemon()
+
+    expect(await untilReady(second)).toContain('cannot listen')
+    expect(await second.exited).toBe(1)
+    await client().writeSource('docs', 'a.md', '# A\n')
+  }, 20_000)
+
   test('a drain answers accepted requests despite an idle connection', async () => {
     const server = serve({
       root: `${root}/data`,
@@ -183,6 +212,21 @@ describe('the MCP server', () => {
     expect(lines[1]?.length).toBeGreaterThan(150_000)
   }, 20_000)
 
+  test('exits when a message overflows the transport and closes it', async () => {
+    const child = Bun.spawn(
+      [process.execPath, CLI, 'mcp', `okf://${root}?tenant=t`],
+      { stdin: 'pipe', stdout: 'pipe', stderr: 'ignore' }
+    )
+
+    children.push(child)
+    void child.stdin.write('x'.repeat(11 * 1024 * 1024))
+    void child.stdin.flush()
+
+    expect(
+      await Promise.race([child.exited, Bun.sleep(8000).then(() => 'hung')])
+    ).toBe(0)
+  }, 20_000)
+
   test('never prints the token of its connection string', async () => {
     const child = run(['mcp', 'okf+http://127.0.0.1:9?token=SECRET'])
     const output = await new Response(child.stderr).text()
@@ -197,6 +241,10 @@ test.each([
   ['okf+http://h:1?token=SECRET', 'okf+http://h:1?token=***'],
   ['okf+http://h?tenant=a&token=SECRET', 'okf+http://h?tenant=a&token=***'],
   ['langonrock://:SECRET@h:1/acme', 'langonrock://:***@h:1/acme'],
+  ['langonrock://SECRET@h/acme', 'langonrock://***@h/acme'],
+  ['langonrock://:SEC/RET@h/acme', 'langonrock://:***@h/acme'],
+  ['langonrock://:SEC@RET@h/acme', 'langonrock://:***@h/acme'],
+  ['okf:///data/a@b?tenant=t', 'okf:///data/a@b?tenant=t'],
   ['okf:///data?tenant=acme', 'okf:///data?tenant=acme']
 ])('redacts %s', (dsn, shown) => {
   expect(redactDsn(dsn)).toBe(shown)

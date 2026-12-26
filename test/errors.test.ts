@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, expect, spyOn, test } from 'bun:test'
 import { mkdir, mkdtemp, rm } from 'node:fs/promises'
+import { connect as openSocket } from 'node:net'
 import { tmpdir } from 'node:os'
 
 import { connect } from '../src/client/client.ts'
@@ -129,6 +130,28 @@ test.each([
   expect(response.status).toBe(status)
   expect(await response.json()).toMatchObject({ code })
 })
+
+test.each(['[', 'a b', 'x:99999', ''])(
+  'a malformed host header "%s" gets a plain refusal, not a debug page',
+  async host => {
+    const reply = await new Promise<string>((resolve, reject) => {
+      let text = ''
+      const socket = openSocket(server.port ?? 0, '127.0.0.1', () =>
+        socket.write(
+          `GET /v1/manifest HTTP/1.1\r\nHost: ${host}\r\nConnection: close\r\n\r\n`
+        )
+      )
+
+      socket.on('data', chunk => (text += chunk.toString()))
+      socket.on('end', () => resolve(text))
+      socket.on('error', reject)
+    })
+
+    expect(reply).toStartWith('HTTP/1.1 4')
+    expect(reply).not.toContain('src/server')
+    expect(reply.length).toBeLessThan(1000)
+  }
+)
 
 test('a bad token reports UNAUTHENTICATED', async () => {
   expect(

@@ -144,6 +144,27 @@ describe('the environment', () => {
   })
 })
 
+describe('a command argument', () => {
+  test.each(['okf:/arg?tenant=t', 'okf:./arg?tenant=t', 'nope:x'])(
+    '%s is a connection string without two slashes',
+    dsn => {
+      process.env[DSN_ENV] = 'okf:///env?tenant=t'
+      expect(withDsn(['query', dsn, 'snapshot'])[1]).toBe(dsn)
+    }
+  )
+
+  test.each(['ping', 'mcp'])(
+    '%s never falls back to the environment when it has one',
+    async command => {
+      const result = await cli([command, 'garbage'], { [DSN_ENV]: url() })
+
+      expect(result.code).toBe(1)
+      expect(result.err).toContain('invalid dsn "garbage"')
+    },
+    20_000
+  )
+})
+
 describe('ping', () => {
   test('answers before the tenant exists, embedded and remote', async () => {
     await open(`okf://${root}?tenant=unborn`).ping()
