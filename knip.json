@@ -5,6 +5,7 @@
     "test/helpers/*.ts",
     "bench/run.ts",
     "bench/ops.ts",
+    "bench/connections/run.ts",
     "bench/dbms/{run,worker,compare,combine}.ts",
     "bench/operations/{run,worker,retention-worker,report}.ts"
   ],
