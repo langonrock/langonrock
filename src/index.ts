@@ -27,7 +27,8 @@ export { importFolder, importFolders } from './db/import.ts'
 export { exportFolder } from './db/export.ts'
 export { ConflictError, IndeterminateCommitError } from './db/errors.ts'
 export { connect, remoteConnection } from './client/client.ts'
-export { parseDsn } from './client/dsn.ts'
+export { DSN_ENV, parseDsn } from './client/dsn.ts'
+export { LangonrockError } from './client/errors.ts'
 export {
   GET_LIMIT,
   MANIFEST_URI,

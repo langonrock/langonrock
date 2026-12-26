@@ -2,6 +2,7 @@
 import { parseArgs } from 'node:util'
 
 import pkg from '../package.json'
+import { pingCommand, withDsn } from './commands/connection.ts'
 import { interchangeCommand } from './commands/interchange.ts'
 import { readText } from './db/text.ts'
 import { open } from './client/connection.ts'
@@ -48,6 +49,7 @@ usage:
   langonrock get <id...> --data D --tenant T  fetch concepts by id
   langonrock serve --data D [--socket P]    run the daemon
   langonrock token --data D --tenant T      mint a token and record its grant
+  langonrock ping [dsn]                     check that a store answers
   langonrock query <dsn> manifest|snapshot  read the index by dsn
   langonrock query <dsn> search <words...>  rank concepts by relevance
   langonrock query <dsn> get <id...>        fetch concepts by dsn
@@ -71,6 +73,10 @@ dsn forms:
   okf:///var/data?tenant=acme               embedded, direct file access
   okf+unix:///tmp/okf.sock?tenant=acme      local daemon
   okf+http://127.0.0.1:7777?token=secret    remote, tenant from token
+  langonrock://:secret@host:7777/acme       remote, https off loopback
+
+  Set LANGONROCK_URL to omit <dsn> from query, ping, and mcp.
+  Remote forms take ?timeout=<ms> (default 60000, 0 waits forever).
 
 options:
   --data <dir>        store root (default: $LANGONROCK_DATA, else the
@@ -778,7 +784,8 @@ const QUERY_VERBS: Record<string, QueryVerb> = {
   }
 }
 
-const runQuery: Command = async (positionals, flags) => {
+const runQuery: Command = async (args, flags) => {
+  const positionals = withDsn(args)
   const dsn = positionalAt(positionals, 1, 'dsn')
   const verb = positionalAt(positionals, 2, 'verb')
   const run = QUERY_VERBS[verb]
@@ -860,7 +867,7 @@ const runGc: Command = async (_positionals, flags) => {
 }
 
 const runMcp: Command = async (positionals, flags) => {
-  const dsn = positionalAt(positionals, 1, 'dsn')
+  const dsn = positionalAt(withDsn(positionals), 1, 'dsn')
 
   console.error(`langonrock mcp serving ${redactDsn(dsn)} over stdio`)
   await serveMcp(dsn, { databaseTools: flags['database-tools'] === true })
@@ -885,6 +892,7 @@ const COMMANDS: Record<string, Command> = {
   get: runGet,
   serve: runServe,
   token: runToken,
+  ping: pingCommand,
   query: runQuery,
   mcp: runMcp,
   gc: runGc

@@ -35,6 +35,8 @@ const DEFAULT_HOSTNAME = '127.0.0.1'
 
 const DEFAULT_PORT = 7777
 
+const IDLE_TIMEOUT_S = 120
+
 /** Addresses no other machine can reach, so a token on them stays local. */
 const LOOPBACK = new Set([DEFAULT_HOSTNAME, '::1', 'localhost'])
 
@@ -135,6 +137,25 @@ function route(pathname: string): Route | undefined {
   return VERBS.has(rest[0] ?? '')
     ? toRoute(rest)
     : toRoute(rest.slice(1), rest[0])
+}
+
+/**
+ * A load balancer has no token and still gets an answer. A caller that sends a
+ * token learns whether it is valid, before it depends on a tenant.
+ */
+function healthResponse(
+  request: Request,
+  tokens: Map<string, Grant>
+): Response {
+  if (
+    tokens.size > 0 &&
+    request.headers.has('authorization') &&
+    !tokens.has(bearer(request))
+  ) {
+    throw new HttpError(401, 'invalid bearer token')
+  }
+
+  return Response.json({ status: 'ok' })
 }
 
 function bearer(request: Request): string {
@@ -523,9 +544,18 @@ export function serve(options: ServeOptions): LangonrockServer {
     // reads the body and answers 413 itself, which keeps the status and the
     // message the same everywhere and leaves nothing unread on the socket.
     maxRequestBodySize: 17 * 1024 * 1024,
+    // Writes to one tenant wait their turn. Bun cuts a silent connection after
+    // ten seconds by default, which would hide a commit that then succeeds.
+    idleTimeout: IDLE_TIMEOUT_S,
     fetch: async request => {
       try {
-        const matched = route(new URL(request.url).pathname)
+        const { pathname } = new URL(request.url)
+
+        if (pathname === '/healthz') {
+          return healthResponse(request, tokens)
+        }
+
+        const matched = route(pathname)
 
         if (matched === undefined) {
           throw new HttpError(404, 'no such route')

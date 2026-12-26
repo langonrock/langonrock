@@ -1,4 +1,4 @@
-import { parseDsn } from './dsn.ts'
+import { parseDsn, resolveDsn } from './dsn.ts'
 import { remoteConnection } from './remote.ts'
 
 import type { DatabaseConnection } from '../types.ts'
@@ -51,10 +51,11 @@ const NPIPE_UNSUPPORTED =
  * with nothing underneath it but `fetch`. An editor can therefore depend on
  * this from Node, Electron, Tauri, Deno or a browser without pulling the store
  * or requiring Bun, and still develop against a local daemon and deploy against
- * a remote server by changing one string.
+ * a remote server by changing one string. Without an argument it reads
+ * `LANGONROCK_URL`.
  */
-export function connect(dsn: string): DatabaseConnection {
-  const target = parseDsn(dsn)
+export function connect(dsn?: string): DatabaseConnection {
+  const target = parseDsn(resolveDsn(dsn))
 
   if (target.transport === 'embedded') {
     throw new Error(EMBEDDED_UNSUPPORTED)
