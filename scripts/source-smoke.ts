@@ -29,7 +29,7 @@ try {
     [process.execPath, 'pm', 'pack', '--ignore-scripts', '--filename', tarball],
     repo
   )
-  const files = (await command(['tar', '-tzf', tarball], root)).split('\n')
+  const files = (await command(['tar', '-tzf', tarball], root)).split(/\r?\n/)
   const required = [
     'native/store_platform.c',
     'native/api.h',
@@ -41,12 +41,12 @@ try {
     'dist/client/types/client/client.d.ts'
   ]
 
-  if (
-    files.some(file => /\.(node|py|pyc)$/.test(file)) ||
-    required.some(file => !files.includes(`package/${file}`))
-  ) {
+  const forbidden = files.filter(file => /\.(node|py|pyc)$/.test(file))
+  const missing = required.filter(file => !files.includes(`package/${file}`))
+
+  if (forbidden.length > 0 || missing.length > 0) {
     throw new Error(
-      'package contains a host binary/forbidden file or lacks build sources'
+      `package must not contain [${forbidden.join(', ')}] and lacks [${missing.join(', ')}]`
     )
   }
 
