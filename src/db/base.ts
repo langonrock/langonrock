@@ -73,11 +73,20 @@ async function fromDescriptor(
   }
 }
 
+interface ReadOptions {
+  includeImports?: boolean
+  deadline?: number | undefined
+}
+
 export async function readBase(
   target: DatabaseTarget,
-  includeImports = false
+  { includeImports = false, deadline }: ReadOptions = {}
 ): Promise<BaseData> {
-  const release = await lock(`${directory(target)}/retention.lock`, true)
+  const release = await lock(
+    `${directory(target)}/retention.lock`,
+    true,
+    deadline
+  )
   let descriptor: number | undefined
 
   try {

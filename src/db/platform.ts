@@ -18,9 +18,18 @@ export function tryLock(
   return handle === null ? undefined : () => binding.release(handle)
 }
 
-export async function lock(path: string, shared = false): Promise<() => void> {
-  const deadline = performance.now() + 5000
+const LOCK_WAIT_MS = 5000
 
+export function lockDeadline(): number {
+  return performance.now() + LOCK_WAIT_MS
+}
+
+/** Tries at least once, even when the deadline has already passed. */
+export async function lock(
+  path: string,
+  shared = false,
+  deadline = lockDeadline()
+): Promise<() => void> {
   do {
     const release = tryLock(path, shared)
 

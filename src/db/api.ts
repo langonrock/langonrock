@@ -35,10 +35,13 @@ export async function requireNative(target: DatabaseTarget): Promise<void> {
 
 async function prepareRequest(
   target: DatabaseTarget,
-  request: TransactionRequest
+  request: TransactionRequest,
+  deadline: number
 ): Promise<PreparedCommit> {
   const data =
-    (await readHead(target)) === undefined ? undefined : await readBase(target)
+    (await readHead(target)) === undefined
+      ? undefined
+      : await readBase(target, { deadline })
   const base = data?.head
 
   try {
@@ -70,13 +73,14 @@ function releaseUnpublished(prepared: Prepared): void {
 
 interface CommitOptions {
   observe?: CommitObserver | undefined
+  deadline?: number
   rebase?: () => Promise<PreparedCommit>
 }
 
 export async function commit(
   target: DatabaseTarget,
   candidate: PreparedCommit,
-  { observe, rebase }: CommitOptions = {}
+  { observe, rebase, deadline }: CommitOptions = {}
 ): Promise<RevisionResult> {
   let retained = false
   let prepared = candidate.prepared
@@ -97,6 +101,7 @@ export async function commit(
     const result = await publish(target, {
       ...candidate,
       ...(observe === undefined ? {} : { observe }),
+      ...(deadline === undefined ? {} : { deadline }),
       ...(rebase === undefined ? {} : { rebase: () => replacePrepared(rebase) })
     })
 
@@ -131,11 +136,15 @@ export async function transact(
   validateRequest(request)
   await requireNative(target)
 
-  const prepareLatest = () => prepareRequest(target, request)
+  return serialized(target, async deadline => {
+    const prepareLatest = () => prepareRequest(target, request, deadline)
 
-  return serialized(target, async () =>
-    commit(target, await prepareLatest(), { observe, rebase: prepareLatest })
-  )
+    return commit(target, await prepareLatest(), {
+      observe,
+      deadline,
+      rebase: prepareLatest
+    })
+  })
 }
 
 export async function importInitial(
@@ -180,18 +189,35 @@ export async function readSource(
   return readStoredSource(target, bundle, path)
 }
 
+interface BundleRemoval extends PreparedCommit {
+  /** Every document that the deletion removes, by path and content. */
+  removed: string
+}
+
 async function prepareWithout(
   target: DatabaseTarget,
-  bundle: string
-): Promise<PreparedCommit | undefined> {
-  const data = await readBase(target)
+  bundle: string,
+  { deadline, removed }: { deadline: number; removed?: string }
+): Promise<BundleRemoval | undefined> {
+  const data = await readBase(target, { deadline })
 
   try {
     if (!data.revision.bundles.includes(bundle)) {
       return undefined
     }
 
+    const found = JSON.stringify(
+      data.archive.entries
+        .filter(entry => entry.bundle === bundle)
+        .map(entry => [entry.path, entry.hash])
+    )
+
+    if (removed !== undefined && removed !== found) {
+      throw new ConflictError()
+    }
+
     return {
+      removed: found,
       base: data.head,
       prepared: prepareChanges(
         data,
@@ -212,16 +238,19 @@ export async function deleteBundle(
   assertBundleName(bundle)
   await requireNative(target)
 
-  return serialized(target, async () => {
-    const candidate = await prepareWithout(target, bundle)
+  return serialized(target, async deadline => {
+    const candidate = await prepareWithout(target, bundle, { deadline })
 
     if (candidate === undefined) {
       return false
     }
 
+    const { removed } = candidate
+
     await commit(target, candidate, {
+      deadline,
       rebase: async () => {
-        const next = await prepareWithout(target, bundle)
+        const next = await prepareWithout(target, bundle, { deadline, removed })
 
         if (next === undefined) {
           throw new ConflictError('another writer already deleted this bundle')

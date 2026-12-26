@@ -35,6 +35,8 @@ export interface PreparedCommit {
 
 interface Candidate extends PreparedCommit {
   observe?: CommitObserver
+  /** When to stop waiting for the writer lock. */
+  deadline?: number
   expectedLegacy?: string
   /**
    * Prepares the same change again on the current head. It runs under the
@@ -203,7 +205,7 @@ async function onCurrentHead(
     return candidate
   }
 
-  if (candidate.rebase === undefined) {
+  if (candidate.rebase === undefined || current === undefined) {
     throw new ConflictError()
   }
 
@@ -218,7 +220,11 @@ export async function publish(
     ensureLayout(target)
   }
 
-  const release = await lock(`${directory(target)}/writer.lock`)
+  const release = await lock(
+    `${directory(target)}/writer.lock`,
+    false,
+    candidate.deadline
+  )
   const stage = `${directory(target)}/staging/${crypto.randomUUID()}`
   let result: RevisionResult | undefined
 

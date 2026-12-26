@@ -12,9 +12,10 @@ import {
 } from '../src/db/api.ts'
 import { prepare } from '../src/db/documents.ts'
 import { hash } from '../src/db/format.ts'
-import { readHead } from '../src/db/head.ts'
+import { directory, readHead } from '../src/db/head.ts'
 import { history } from '../src/db/history.ts'
 import { importFolder } from '../src/db/import.ts'
+import { tryLock } from '../src/db/platform.ts'
 import { publish } from '../src/db/publish.ts'
 import { serve } from '../src/server/http.ts'
 
@@ -63,7 +64,10 @@ function worker(request: TransactionRequest) {
  * lock to a commit that goes straight to `publish` and skips the queue. That
  * is the order of events when the winner is another process.
  */
-async function overtaken<T>(action: () => Promise<T>): Promise<T> {
+async function overtaken<T>(
+  action: () => Promise<T>,
+  winner = { bundle: 'docs', path: 'winner.md', source: 'winner' }
+): Promise<T> {
   const sources = await Promise.all(
     (await listSource(target)).map(async ({ bundle, path }) => ({
       bundle,
@@ -75,10 +79,7 @@ async function overtaken<T>(action: () => Promise<T>): Promise<T> {
 
   await publish(target, {
     base: await readHead(target),
-    prepared: prepare(
-      [...sources, { bundle: 'docs', path: 'winner.md', source: 'winner' }],
-      target.tenant
-    ),
+    prepared: prepare([...sources, winner], target.tenant),
     observe: async step => {
       if (step === 'locked') {
         pending = action()
@@ -264,6 +265,95 @@ test('an overtaken bundle deletion keeps the document that won', async () => {
 
   expect(await overtaken(() => deleteBundle(target, 'stale'))).toBe(true)
   expect(await paths()).toEqual(['a.md', 'winner.md'])
+})
+
+test('a bundle deletion never removes a document it did not see', async () => {
+  await transact(target, {
+    changes: [write('a.md', 'A'), { ...write('k.md', 'K'), bundle: 'keep' }]
+  })
+
+  await expect(
+    overtaken(() => deleteBundle(target, 'docs'))
+  ).rejects.toMatchObject({ code: 'CONFLICT' })
+  expect(await paths()).toEqual(['a.md', 'winner.md', 'k.md'])
+})
+
+test('a waiting commit never replaces a database whose head disappeared', async () => {
+  await transact(target, { changes: [write('a.md', 'A')] })
+
+  const release = tryLock(`${directory(target)}/writer.lock`)
+  const waiting = transact(target, { changes: [write('b.md', 'B')] })
+
+  void waiting.catch(() => undefined)
+  await Bun.sleep(100)
+  await rm(`${directory(target)}/HEAD`)
+  release?.()
+
+  await expect(waiting).rejects.toMatchObject({ code: 'CONFLICT' })
+  expect(await readHead(target)).toBeUndefined()
+})
+
+test('queued writers share one deadline while another process holds the lock', async () => {
+  await transact(target, { changes: [write('a.md', 'A')] })
+
+  const release = tryLock(`${directory(target)}/writer.lock`)
+  const started = performance.now()
+
+  try {
+    const results = await Promise.allSettled(
+      ['b.md', 'c.md', 'd.md'].map(path =>
+        transact(target, { changes: [write(path, path)] })
+      )
+    )
+
+    expect(
+      results.map(
+        result =>
+          result.status === 'rejected' &&
+          (result.reason as { code?: string }).code
+      )
+    ).toEqual(['BUSY', 'BUSY', 'BUSY'])
+    expect(performance.now() - started).toBeLessThan(7000)
+  } finally {
+    release?.()
+  }
+}, 30_000)
+
+test('a write does not wait for the folder scan of an import', async () => {
+  const source = `${target.root}/source`
+
+  await Promise.all(
+    Array.from({ length: 1500 }, (_, index) =>
+      Bun.write(`${source}/notes/n${index}.md`, `# ${index}\n`)
+    )
+  )
+  await importFolder(target, source)
+
+  const finished: string[] = []
+
+  await Promise.all([
+    importFolder(target, source).then(() => finished.push('import')),
+    transact(target, { changes: [write('a.md', 'A')] }).then(() =>
+      finished.push('write')
+    )
+  ])
+
+  expect(finished).toEqual(['write', 'import'])
+}, 20_000)
+
+test('overlapping imports of one folder keep the newest files', async () => {
+  const source = `${target.root}/source`
+
+  await Bun.write(`${source}/notes/one.md`, '# one\n')
+  await importFolder(target, source)
+  await Bun.write(`${source}/notes/one.md`, '# edited\n')
+
+  const first = importFolder(target, source)
+
+  await Bun.write(`${source}/notes/two.md`, '# two\n')
+  await Promise.all([first, importFolder(target, source)])
+
+  expect(await paths()).toEqual(['one.md', 'two.md'])
 })
 
 test('an embedded connection accepts parallel writes', async () => {
