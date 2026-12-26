@@ -309,6 +309,15 @@ function touch(
   }
 }
 
+/**
+ * A matched token can share the storage of the text it came from. As a key it
+ * would keep that whole text alive for as long as the term stays indexed, and
+ * a chain of derived indexes would collect one old text per commit.
+ */
+function unshared(term: string): string {
+  return Buffer.from(term).toString()
+}
+
 function patchedPostings(
   previous: Map<string, PostingList>,
   touched: Touched
@@ -321,7 +330,7 @@ function patchedPostings(
     if (list.length === 0) {
       postings.delete(term)
     } else {
-      postings.set(term, list)
+      postings.set(previous.has(term) ? term : unshared(term), list)
     }
   }
 

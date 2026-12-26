@@ -1,3 +1,4 @@
+import { heapStats } from 'bun:jsc'
 import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -205,6 +206,35 @@ test('a commit that changes most documents builds a full index', async () => {
     before.index.postings.get('refund') ?? {}
   )
   expect(after.index.documents).toBe(16)
+})
+
+test('a long chain of derived indexes does not keep old texts alive', () => {
+  const filler = 'filler words here '.repeat(20_000)
+  const others = Array.from({ length: 20 }, (_, index) => ({
+    id: `other${index}`,
+    text: 'short'
+  }))
+  let journal = { id: 'journal', text: filler }
+  let index = buildIndex([journal, ...others])
+
+  Bun.gc(true)
+
+  const before = heapStats().extraMemorySize
+
+  for (let round = 0; round < 60; round++) {
+    const next = {
+      id: 'journal',
+      text: `${journal.text} uniquetokennumber${round}`
+    }
+
+    index = deriveIndex(index, [{ before: journal, after: next }])
+    journal = next
+  }
+
+  Bun.gc(true)
+
+  expect(heapStats().extraMemorySize - before).toBeLessThan(filler.length * 10)
+  expect(search(index, 'uniquetokennumber0', 1)).toHaveLength(1)
 })
 
 test('a deleted slot is reused and never surfaces in results', () => {
