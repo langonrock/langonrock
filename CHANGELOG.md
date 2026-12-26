@@ -30,6 +30,8 @@
 - HTTP error bodies are JSON with `code` and `message`. They were plain text.
 - A remote connection rejects calls after `close()`, as an embedded one does.
 - A missing tenant reports `NOT_FOUND`. It was a raw `ENOENT`.
+- Delete a `langonrock.sock` that an older version left behind. The daemon only
+  replaces a socket that it can prove is dead.
 
 ### Performance
 
@@ -38,16 +40,19 @@ Median of three alternating pairs at each size, on an Apple M1 Pro with Bun
 
 | Metric                               | Concepts | Before | After |
 | ------------------------------------ | -------: | -----: | ----: |
-| Edit to search, ms                   |      500 |   29.1 |  14.7 |
-| Edit to search, ms                   |    5,000 |  175.8 |  45.6 |
-| Edit to search, ms                   |   20,000 |  671.0 | 162.2 |
-| Peak memory of the workload, MB      |    5,000 |  446.1 | 237.4 |
-| Peak memory of the workload, MB      |   20,000 |  951.0 | 423.8 |
+| Edit to search, ms                   |      500 |   31.0 |  17.9 |
+| Edit to search, ms                   |    5,000 |  196.4 |  51.1 |
+| Edit to search, ms                   |   20,000 |  715.7 | 173.4 |
+| Peak memory of the workload, MB      |    5,000 |  462.3 | 260.7 |
+| Peak memory of the workload, MB      |   20,000 |  937.9 | 426.5 |
 | Committed of 16 parallel writes      |   20,000 |      1 |    16 |
-| Total time of 16 parallel writes, ms |   20,000 |  1,742 | 2,171 |
+| Total time of 16 parallel writes, ms |   20,000 |  1,820 | 2,179 |
 
 A commit now derives its search index from the previous one and reads only what
 changed. The first search of a process still builds the whole index.
+
+Thirty alternating pairs of the read workload in `bench/dbms` at 5,000 concepts
+give identical outputs, and every median read time is within 3% of before.
 
 ## Unreleased: native document DBMS
 

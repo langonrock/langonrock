@@ -233,7 +233,7 @@ langonrock serving /home/me/okf/data on /tmp/okf.sock (0 tokens, 1 writable tena
 
 Those three lines say it compiled, it is watching, and it is listening. You do not need a separate `sync` first, and you do not need `langonrock watch` in another terminal. Running both would put two watchers on one tenant.
 
-`SIGTERM` and `SIGINT` stop the daemon after it answers the requests it accepted. If a daemon is killed, the next one replaces the socket it left behind. Two daemons cannot serve one socket. `GET /healthz` answers `200` without a token, for a load balancer or a supervisor.
+`SIGTERM` and `SIGINT` stop the daemon after it answers the requests it accepted. If a daemon is killed, the next one replaces the socket it left behind. It never replaces a socket that another program may use. `GET /healthz` answers `200` without a token, for a load balancer or a supervisor.
 
 Without `--socket` the daemon listens on `<data>/langonrock.sock`.
 
