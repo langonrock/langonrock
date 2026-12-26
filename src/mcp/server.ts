@@ -537,8 +537,10 @@ export async function serveMcp(
   const server = createMcpServer(connection, advice, options)
   const transport = new StdioServerTransport()
 
+  const ended = untilInputEnds(transport, process.stdin)
+
   await server.connect(transport)
-  await untilInputEnds(transport, process.stdin)
+  await ended
   await server.close()
   await connection.close()
 }

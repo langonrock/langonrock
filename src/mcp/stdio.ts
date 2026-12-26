@@ -10,7 +10,8 @@ const ANSWER_MS = 5000
  * already received have their answers or `answerMs` runs out. It also resolves
  * when the transport closes itself, because its input never ends after that.
  *
- * Call it after the server connects: it wraps the handlers the server installs.
+ * Call it before the server connects. The server keeps handlers that it finds,
+ * and input from a file can arrive while the connection is still being made.
  */
 export function untilInputEnds(
   transport: Transport,
@@ -18,17 +19,13 @@ export function untilInputEnds(
   answerMs = ANSWER_MS
 ): Promise<void> {
   const unanswered = new Set<RequestId>()
-  const receive = transport.onmessage
   const send = transport.send.bind(transport)
-  const closed = transport.onclose
   let answered = (): void => undefined
 
-  transport.onmessage = (message, extra) => {
+  transport.onmessage = message => {
     if ('method' in message && 'id' in message) {
       unanswered.add(message.id)
     }
-
-    receive?.(message, extra)
   }
 
   transport.send = async (message, options) => {
@@ -41,10 +38,7 @@ export function untilInputEnds(
   }
 
   return new Promise(resolve => {
-    transport.onclose = () => {
-      closed?.()
-      resolve()
-    }
+    transport.onclose = resolve
 
     input.once('end', () => {
       const timer = setTimeout(resolve, answerMs)
