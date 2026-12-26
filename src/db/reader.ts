@@ -67,6 +67,7 @@ async function fromDescriptor(
     manifest: bundle => owned.use(() => active().manifest(bundle)),
     get: (ids, options) => owned.use(() => active().get(ids, options)),
     bodies: () => owned.use(() => active().bodies()),
+    stored: () => owned.use(() => active().stored()),
     head,
     close: () => {
       if (reader !== undefined) {
