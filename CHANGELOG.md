@@ -1,5 +1,54 @@
 # Changelog
 
+## Unreleased: connection layer
+
+### Fixes
+
+- Concurrent writes to different documents of one tenant now all commit. Before,
+  one succeeded and the others failed with `CONFLICT`.
+- `langonrock serve` starts again after a stop or a kill. Before, the socket file
+  that stayed behind stopped every later start with `EADDRINUSE`.
+- `langonrock/client` loads on Node. Before, the package exported TypeScript,
+  which Node refuses inside `node_modules`. Unix sockets also work on Node.
+- A corrupt store or an internal failure answers `500`. Before, it answered
+  `404`, so `readSource` reported an existing document as missing.
+- Errors no longer send paths of the server to a caller.
+- A request may take longer than ten seconds without losing its connection.
+- `langonrock mcp` exits when its client does. Before, it kept running.
+- `langonrock mcp` and connection string errors no longer print the token.
+
+### Features
+
+- `langonrock://:token@host:port/tenant` connection strings.
+- `LANGONROCK_URL` as the default for `open`, `connect`, `query`, `ping`, and `mcp`.
+- `ping()`, `langonrock ping`, and `GET /healthz`.
+- A `timeout` parameter for remote calls, 60 seconds by default.
+- Stable error codes, equal for embedded and remote connections.
+
+### Changes to check when you upgrade
+
+- HTTP error bodies are JSON with `code` and `message`. They were plain text.
+- A remote connection rejects calls after `close()`, as an embedded one does.
+- A missing tenant reports `NOT_FOUND`. It was a raw `ENOENT`.
+
+### Performance
+
+Median of three alternating pairs at each size, on an Apple M1 Pro with Bun
+1.4.5. "Before" is commit `937bacd`. Run `bench/connections/run.ts` to repeat it.
+
+| Metric                               | Concepts | Before | After |
+| ------------------------------------ | -------: | -----: | ----: |
+| Edit to search, ms                   |      500 |   29.1 |  14.7 |
+| Edit to search, ms                   |    5,000 |  175.8 |  45.6 |
+| Edit to search, ms                   |   20,000 |  671.0 | 162.2 |
+| Peak memory of the workload, MB      |    5,000 |  446.1 | 237.4 |
+| Peak memory of the workload, MB      |   20,000 |  951.0 | 423.8 |
+| Committed of 16 parallel writes      |   20,000 |      1 |    16 |
+| Total time of 16 parallel writes, ms |   20,000 |  1,742 | 2,171 |
+
+A commit now derives its search index from the previous one and reads only what
+changed. The first search of a process still builds the whole index.
+
 ## Unreleased: native document DBMS
 
 Recorded on 2026-09-21. Implementation commit: `6c3a94b`. Supporting

@@ -86,21 +86,21 @@ runtime or configuration change. For documentation-only work, formatting,
 links, routing consistency, and the examples that changed are the relevant
 checks; a product test run is not required just to move prose.
 
-| Affected contract                                                | Focused command                                                                                                                                      |
-| ---------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Frontmatter, scanning, ids, links, manifest                      | `bun test test/frontmatter.test.ts test/ids.test.ts test/links.test.ts test/manifest.test.ts test/ingest.test.ts test/tenant.test.ts`                |
-| Summary, sections, freshness                                     | `bun test test/summary.test.ts test/sections.test.ts test/stale.test.ts`                                                                             |
-| Snapshot format, atomic publication, restore, garbage collection | `bun test test/format.test.ts test/store.test.ts test/restore.test.ts test/gc.test.ts`                                                               |
-| Source paths, writes, bundles, source/id joins, watchers         | `bun test test/sourcepaths.test.ts test/source.test.ts test/bundle.test.ts test/join.test.ts test/watch.test.ts`                                     |
-| Search ranking, passage windows, slices                          | `bun test test/search.test.ts test/window.test.ts test/slice.test.ts`                                                                                |
-| Connections, remote-only client, auth, TLS                       | `bun test test/connection.test.ts test/client.test.ts test/connector.test.ts test/token.test.ts test/tls.test.ts`                                    |
-| CLI, default data roots, MCP tools                               | `bun test test/cli.test.ts test/datadir.test.ts test/mcp.test.ts`                                                                                    |
-| Native formats and source reconstruction                         | `bun test test/database-format.test.ts test/sourcearchive.test.ts test/writeall.test.ts test/db-compression.test.ts`                                 |
-| Native transactions, OS locks, and crash recovery                | `bun test test/database.test.ts test/recovery.test.ts test/platform.test.ts`                                                                         |
-| Native history, retention, verify, and repair                    | `bun test test/history.test.ts test/database-gc.test.ts test/database-verify.test.ts`                                                                |
-| Native transport parity and interchange                          | `bun test test/dbms-transports.test.ts test/interchange.test.ts test/migration.test.ts test/watch.test.ts`                                           |
-| Performance comparator and dependency restrictions               | `bun test test/benchmark.test.ts test/runtime-dependencies.test.ts`                                                                                  |
-| Docs and generated manuals                                       | `bunx --no-install prettier --check AGENTS.md AGENTS.html skills/langonrock docs/runbooks/agent-role-system.md docs/runbooks/agent-role-system.html` |
+| Affected contract                                                | Focused command                                                                                                                                                                            |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Frontmatter, scanning, ids, links, manifest                      | `bun test test/frontmatter.test.ts test/ids.test.ts test/links.test.ts test/manifest.test.ts test/ingest.test.ts test/tenant.test.ts`                                                      |
+| Summary, sections, freshness                                     | `bun test test/summary.test.ts test/sections.test.ts test/stale.test.ts`                                                                                                                   |
+| Snapshot format, atomic publication, restore, garbage collection | `bun test test/format.test.ts test/store.test.ts test/restore.test.ts test/gc.test.ts`                                                                                                     |
+| Source paths, writes, bundles, source/id joins, watchers         | `bun test test/sourcepaths.test.ts test/source.test.ts test/bundle.test.ts test/join.test.ts test/watch.test.ts`                                                                           |
+| Search ranking, passage windows, slices                          | `bun test test/derived-index.test.ts test/search.test.ts test/window.test.ts test/slice.test.ts`                                                                                           |
+| Connections, remote-only client, auth, TLS                       | `bun test test/connection.test.ts test/client.test.ts test/connector.test.ts test/token.test.ts test/tls.test.ts test/connection-layer.test.ts test/errors.test.ts test/lifecycle.test.ts` |
+| CLI, default data roots, MCP tools                               | `bun test test/cli.test.ts test/datadir.test.ts test/mcp.test.ts`                                                                                                                          |
+| Native formats and source reconstruction                         | `bun test test/database-format.test.ts test/sourcearchive.test.ts test/writeall.test.ts test/db-compression.test.ts`                                                                       |
+| Native transactions, OS locks, and crash recovery                | `bun test test/concurrent-writes.test.ts test/database.test.ts test/recovery.test.ts test/platform.test.ts`                                                                                |
+| Native history, retention, verify, and repair                    | `bun test test/history.test.ts test/database-gc.test.ts test/database-verify.test.ts`                                                                                                      |
+| Native transport parity and interchange                          | `bun test test/dbms-transports.test.ts test/interchange.test.ts test/migration.test.ts test/watch.test.ts`                                                                                 |
+| Performance comparator and dependency restrictions               | `bun test test/benchmark.test.ts test/runtime-dependencies.test.ts`                                                                                                                        |
+| Docs and generated manuals                                       | `bunx --no-install prettier --check AGENTS.md AGENTS.html skills/langonrock docs/runbooks/agent-role-system.md docs/runbooks/agent-role-system.html`                                       |
 
 Select tests across rows for changes that cross boundaries. Relevant assertions
 include byte-identical recompilation, tenant separation, stale hashes, invalid
@@ -129,6 +129,7 @@ bun run build
 bun scripts/native-smoke.ts
 bun scripts/package-smoke.ts
 bun scripts/source-smoke.ts
+bun scripts/client-smoke.ts
 ```
 
 Use a build check for packaging changes. [scripts/build.ts](../../../scripts/build.ts)
@@ -141,7 +142,8 @@ Each executable must be built on the matching OS/architecture so its embedded
 addon matches Bun. The package smoke check imports, commits through compiled
 MCP, reopens, and verifies from outside the repository. The source-package check
 audits the tarball, installs it in a temporary consumer, compiles the C adapter,
-and verifies persistence. Package manager network access may be needed.
+and verifies persistence. The client check installs the same tarball and uses
+`langonrock/client` from plain `node`. Package manager network access may be needed.
 
 ## Native performance protocol
 

@@ -276,9 +276,15 @@ archives contain exact source prefixes, paths, hashes, and navigation documents,
 reusing TNT bodies. Immutable revision records provide history without loading
 it during ordinary reads. Import maps load only when an operation needs them.
 
-Preparation happens outside the writer lock. Publication validates its base
-revision under a kernel-owned tenant lock, writes and synchronizes all immutable
-artifacts, then atomically replaces HEAD and completes the durability barrier.
+Writes to different documents can run at the same time, and all of them commit.
+Commits to one tenant take turns inside a process. Preparation normally happens
+outside the writer lock, which orders independent processes. If another process
+commits first, the engine prepares the change again on the new revision while it
+holds the lock. That second preparation checks every document hash again.
+
+Publication validates its base revision under the kernel-owned tenant lock,
+writes and synchronizes all immutable artifacts, then atomically replaces HEAD
+and completes the durability barrier.
 Readers take a brief retention lock while pinning an immutable snapshot file.
 Each search holds the same reader through ranking and body retrieval.
 
@@ -286,7 +292,8 @@ A normal return acknowledges the durable commit. A failure after replacing HEAD
 can return `IndeterminateCommitError` with its revision, or HTTP 503 with
 `code: "INDETERMINATE_COMMIT"`. Inspect history/current state before deciding
 whether to retry. A conflict returns `CONFLICT`; re-read source hashes and the
-revision. The engine never automatically replays a conflicted transaction.
+revision. The engine never automatically replays a conflicted transaction: a
+changed document or a changed `expectedRevision` always reaches the caller.
 
 Copy the complete tenant directory for backup while writers and collection are
 stopped, or use a filesystem snapshot that captures all files consistently.

@@ -103,7 +103,9 @@ the transaction result directly; only legacy mutations require a follow-up sync.
   put wall-clock values in the compiled read model. Staleness is computed when
   reading a manifest; revision records may contain timestamps.
 - Native commits publish complete immutable artifacts before one durable HEAD
-  replacement. Validate the expected revision under an OS writer lock. Report
+  replacement. Validate the expected revision under an OS writer lock. Prepare
+  an overtaken commit again under that lock, with every document hash checked
+  again. Never do so for a changed document or expected revision. Report
   failures after replacement as indeterminate with the revision identity.
   Never use an age-based takeover of a live native lock.
 - Keep history and source archives out of ordinary read initialization. Preserve
@@ -137,6 +139,11 @@ the transaction result directly; only legacy mutations require a follow-up sync.
   conflicting changes atomically; retain database-only edits and documents.
   Migration requires originals and quiescent legacy writers, revalidates sources
   before publication, and preserves the legacy checkpoint.
+- Send a caller only errors that carry a stable `code`. Log anything else and
+  answer 500, because its message can name a path on the host. Keep the codes
+  equal for embedded and remote connections.
+- A search index derived from an older revision must equal a full build. Never
+  change a posting list that a published index holds.
 - Keep embedded and remote `Connection` results compatible. The remote-only
   package must not gain a runtime dependency on Bun or the filesystem store.
   Windows named-pipe DSNs parse but opening them is explicitly unsupported.
