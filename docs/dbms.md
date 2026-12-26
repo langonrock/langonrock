@@ -19,9 +19,9 @@ Installation alone does not require a native build, so applications using only
 `langonrock/client` can install the package without Bun or a C compiler.
 Standalone release executables embed their native adapter and need no compiler.
 
-Local verification covers macOS arm64 with Bun 1.3.12. Linux and Windows have CI
-jobs but have not been executed for this change. Their verification remains an
-open release requirement. Killing processes tests crash recovery, not loss of
+CI runs the native build, the test suite and the smoke checks on Linux, macOS and
+Windows with Bun 1.4.2. Only the release workflow builds and checks the other
+release targets. Killing processes tests crash recovery, not loss of
 power or every filesystem's durability behavior.
 
 ## Reader and cache lifetime

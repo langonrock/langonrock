@@ -58,7 +58,7 @@ bun run build:native
 bun src/cli.ts --help
 ```
 
-Source installation needs a C compiler for the native adapter, or an MSVC developer environment on Windows. Standalone binaries embed their adapter. Local validation of this conversion covers macOS arm64; Linux and Windows execution remains a release gate. See [installation and platform verification](docs/dbms.md#install-and-platform-verification).
+Source installation needs a C compiler for the native adapter, or an MSVC developer environment on Windows. Standalone binaries embed their adapter. CI runs the native build, the test suite and the smoke checks on Linux, macOS and Windows. See [installation and platform verification](docs/dbms.md#install-and-platform-verification).
 
 Point it at a folder of bundles, where every immediate subdirectory is one bundle:
 
