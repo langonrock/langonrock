@@ -6,6 +6,7 @@ import { compileInput } from './input.ts'
 import { applyChanges } from './changes.ts'
 import { decodeBlob } from '../store/format.ts'
 import { reconstruct } from './reader.ts'
+import { serialized } from './queue.ts'
 import { readHead } from './head.ts'
 import { importChanges } from './importchanges.ts'
 import { importedBundles } from './importbundles.ts'
@@ -17,8 +18,8 @@ import { assertSummaryWidth } from './validation.ts'
 
 import type { RevisionResult } from '../types.ts'
 import type { ImportLocation } from './importstate.ts'
-import type { DatabaseTarget, Head, Prepared } from './types.ts'
-import type { CommitObserver } from './publish.ts'
+import type { DatabaseTarget, Prepared } from './types.ts'
+import type { CommitObserver, PreparedCommit } from './publish.ts'
 import type { BaseData } from './base.ts'
 import type { DocumentChange } from '../types.ts'
 
@@ -132,23 +133,13 @@ async function existing(
   }
 }
 
-export async function importFolders(
+async function importLatest(
   target: DatabaseTarget,
   locations: ImportLocation[],
-  options: ImportOptions = {},
+  options: ImportOptions,
   observe?: CommitObserver
 ): Promise<RevisionResult> {
-  if (locations.length === 0 || locations.length > 64) {
-    throw new Error('import needs between 1 and 64 source locations')
-  }
-
-  if (options.summaryWidth !== undefined) {
-    assertSummaryWidth(options.summaryWidth)
-  }
-
-  await requireNative(target)
-
-  let candidate: { base: Head | undefined; prepared: Prepared }
+  let candidate: PreparedCommit
 
   if ((await readHead(target)) === undefined) {
     candidate = {
@@ -169,7 +160,28 @@ export async function importFolders(
     candidate = prepared.candidate
   }
 
-  return commit(target, candidate, observe)
+  return commit(target, candidate, { observe })
+}
+
+export async function importFolders(
+  target: DatabaseTarget,
+  locations: ImportLocation[],
+  options: ImportOptions = {},
+  observe?: CommitObserver
+): Promise<RevisionResult> {
+  if (locations.length === 0 || locations.length > 64) {
+    throw new Error('import needs between 1 and 64 source locations')
+  }
+
+  if (options.summaryWidth !== undefined) {
+    assertSummaryWidth(options.summaryWidth)
+  }
+
+  await requireNative(target)
+
+  return serialized(target, () =>
+    importLatest(target, locations, options, observe)
+  )
 }
 
 export function importFolder(

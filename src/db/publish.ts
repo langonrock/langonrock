@@ -28,11 +28,20 @@ export type CommitStep =
   | 'durable'
 export type CommitObserver = (step: CommitStep) => Promise<void>
 
-interface Candidate {
+export interface PreparedCommit {
   base: Head | undefined
   prepared: Prepared
+}
+
+interface Candidate extends PreparedCommit {
   observe?: CommitObserver
   expectedLegacy?: string
+  /**
+   * Prepares the same change again on the current head. It runs under the
+   * writer lock, so no other writer can overtake it a second time, and it
+   * checks every document hash again. Absent means a stale base is a conflict.
+   */
+  rebase?: () => Promise<PreparedCommit>
 }
 
 async function install(
@@ -186,6 +195,21 @@ function releaseWriter(
   }
 }
 
+async function onCurrentHead(
+  candidate: Candidate,
+  current: Head | undefined
+): Promise<Candidate> {
+  if (current?.revision === candidate.base?.revision) {
+    return candidate
+  }
+
+  if (candidate.rebase === undefined) {
+    throw new ConflictError()
+  }
+
+  return { ...candidate, ...(await candidate.rebase()) }
+}
+
 export async function publish(
   target: DatabaseTarget,
   candidate: Candidate
@@ -200,10 +224,7 @@ export async function publish(
 
   try {
     const current = await readHead(target)
-
-    if (current?.revision !== candidate.base?.revision) {
-      throw new ConflictError()
-    }
+    const latest = await onCurrentHead(candidate, current)
 
     if (
       current === undefined &&
@@ -229,11 +250,7 @@ export async function publish(
     await candidate.observe?.('locked')
     await mkdir(stage)
 
-    result = await installRevision(
-      target,
-      { ...candidate, base: current },
-      stage
-    )
+    result = await installRevision(target, { ...latest, base: current }, stage)
 
     return result
   } finally {

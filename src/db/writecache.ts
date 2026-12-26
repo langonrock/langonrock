@@ -1,5 +1,5 @@
-import { resolve } from 'node:path'
 import { releaseBuffer } from '../buffers.ts'
+import { targetKey } from './paths.ts'
 
 import type { Concept } from '../okf/types.ts'
 import type { DirEntry } from '../store/format.ts'
@@ -22,12 +22,8 @@ interface Entry {
 
 let current: Entry | undefined
 
-function key(target: DatabaseTarget): string {
-  return `${resolve(target.root)}\0${target.tenant}`
-}
-
 function matching(target: DatabaseTarget, head: Head): Entry | undefined {
-  return current?.key === key(target) &&
+  return current?.key === targetKey(target) &&
     current.head.revision === head.revision &&
     current.head.snapshot === head.snapshot &&
     current.head.archive === head.archive &&
@@ -91,7 +87,7 @@ export function rememberMetadata(
     metadata.reader.header.dirLength + metadata.reader.header.manifestLength <=
       32 * 1024 * 1024 &&
     metadata.archive.entries.length <= 50_000
-      ? { key: key(target), head, metadata, references: 1 }
+      ? { key: targetKey(target), head, metadata, references: 1 }
       : undefined
 
   return current !== undefined
