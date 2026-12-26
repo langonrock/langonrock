@@ -219,12 +219,19 @@ describe('the MCP server', () => {
     )
 
     children.push(child)
-    void child.stdin.write('x'.repeat(11 * 1024 * 1024))
-    void child.stdin.flush()
+
+    const overflow = async (): Promise<void> => {
+      await child.stdin.write('x'.repeat(11 * 1024 * 1024))
+      await child.stdin.flush()
+    }
+
+    // The child may exit before it reads everything, which breaks this pipe.
+    const sent = overflow().catch(() => undefined)
 
     expect(
       await Promise.race([child.exited, Bun.sleep(8000).then(() => 'hung')])
     ).toBe(0)
+    await sent
   }, 20_000)
 
   test('never prints the token of its connection string', async () => {
