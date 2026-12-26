@@ -1,5 +1,6 @@
 import { assertBundleName, assertConceptPath } from '../store/sourcepaths.ts'
-import { assertHash, hash } from './format.ts'
+import { InvalidRequestError } from './errors.ts'
+import { assertRequestedHash, hash } from './format.ts'
 import { assertSourceVersion } from './preconditions.ts'
 import { assertSourceText } from '../text.ts'
 
@@ -11,7 +12,7 @@ const MAX_BYTES = 16 * 1024 * 1024
 
 export function validateRequest(request: TransactionRequest): void {
   if (!request || typeof request !== 'object' || 'tenant' in request) {
-    throw new Error(
+    throw new InvalidRequestError(
       'transaction must be an object scoped to the connected tenant'
     )
   }
@@ -21,11 +22,13 @@ export function validateRequest(request: TransactionRequest): void {
     request.changes.length === 0 ||
     request.changes.length > MAX_CHANGES
   ) {
-    throw new Error(`transaction needs between 1 and ${MAX_CHANGES} changes`)
+    throw new InvalidRequestError(
+      `transaction needs between 1 and ${MAX_CHANGES} changes`
+    )
   }
 
   if (request.expectedRevision !== undefined) {
-    assertHash(request.expectedRevision)
+    assertRequestedHash(request.expectedRevision, 'expectedRevision')
   }
 
   const keys = new Set<string>()
@@ -37,7 +40,9 @@ export function validateRequest(request: TransactionRequest): void {
     const key = `${change.bundle}/${change.path}`.toLowerCase()
 
     if (keys.has(key)) {
-      throw new Error('transaction contains duplicate document targets')
+      throw new InvalidRequestError(
+        'transaction contains duplicate document targets'
+      )
     }
 
     keys.add(key)
@@ -46,7 +51,7 @@ export function validateRequest(request: TransactionRequest): void {
   }
 
   if (bytes > MAX_BYTES) {
-    throw new Error('transaction source payload exceeds 16 MiB')
+    throw new InvalidRequestError('transaction source payload exceeds 16 MiB')
   }
 }
 
@@ -58,7 +63,7 @@ function validateChange(change: DocumentChange): void {
     typeof change.path !== 'string' ||
     'tenant' in change
   ) {
-    throw new Error(
+    throw new InvalidRequestError(
       'document change must specify a bundle and path within the connected tenant'
     )
   }
@@ -67,19 +72,19 @@ function validateChange(change: DocumentChange): void {
   assertConceptPath(change.path)
 
   if (change.operation !== 'write' && change.operation !== 'delete') {
-    throw new Error('invalid document operation')
+    throw new InvalidRequestError('invalid document operation')
   }
 
   if (change.operation === 'write') {
     if (typeof change.content !== 'string') {
-      throw new Error('document content must be a string')
+      throw new InvalidRequestError('document content must be a string')
     }
 
     assertSourceText(change.content)
   }
 
   if (change.operation === 'delete' || change.replaces !== undefined) {
-    assertHash(change.replaces)
+    assertRequestedHash(change.replaces, 'replaces')
   }
 }
 

@@ -1,4 +1,5 @@
 import { assertSourceText, decodeText } from '../text.ts'
+import { assertOk } from './errors.ts'
 
 import type {
   ConceptSlice,
@@ -43,41 +44,6 @@ function makeCall(target: Target): Call {
       ...socket,
       headers: { ...auth, ...(init.headers as Record<string, string>) }
     } as RequestInit)
-}
-
-function errorDetails(body: string): { code?: unknown; revision?: unknown } {
-  try {
-    const value = JSON.parse(body) as unknown
-
-    return typeof value === 'object' && value !== null ? value : {}
-  } catch {
-    return {}
-  }
-}
-
-async function assertOk(response: Response): Promise<Response> {
-  if (response.ok) {
-    return response
-  }
-
-  const body = (await response.text()).trim()
-  const failure = new Error(
-    `langonrock server returned ${response.status}: ${body}`
-  )
-
-  if (response.headers.get('content-type')?.includes('application/json')) {
-    const details = errorDetails(body)
-
-    if (typeof details.code === 'string') {
-      Object.assign(failure, { code: details.code })
-    }
-
-    if (typeof details.revision === 'string') {
-      Object.assign(failure, { revision: details.revision })
-    }
-  }
-
-  throw failure
 }
 
 function segments(bundle: string, path: string): string {

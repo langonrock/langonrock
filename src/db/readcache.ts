@@ -1,8 +1,5 @@
-import { readFile } from 'node:fs/promises'
-
 import { buildTenantIndex } from '../search/tenant.ts'
-import { currentFile } from '../store/paths.ts'
-import { openTenant } from '../store/reader.ts'
+import { openTenant, readCurrent } from '../store/reader.ts'
 import { readHead } from './head.ts'
 import { pinReader } from './reader.ts'
 
@@ -107,9 +104,7 @@ export function createReadCache(root: string, capacity = 16) {
     const target = { root, tenant }
     const head = await readHead(target)
     const native = head !== undefined
-    const snapshot =
-      head?.snapshot ??
-      (await readFile(currentFile(root, tenant), 'utf8')).trim()
+    const snapshot = head?.snapshot ?? (await readCurrent(root, tenant))
     const cached = entries.get(tenant)
     const entry =
       cached?.native === native && cached.reader.snapshot === snapshot

@@ -1,6 +1,6 @@
 import { requireNative, sync, transact } from '../db/api.ts'
 import { validateRequest } from '../db/changes.ts'
-import { assertHash } from '../db/format.ts'
+import { assertRequestedHash } from '../db/format.ts'
 import { history } from '../db/history.ts'
 import { restore } from '../db/restore.ts'
 import { HttpError } from './errors.ts'
@@ -88,8 +88,8 @@ function restoreRequest(value: unknown): RestoreRequest {
     )
   }
 
-  assertHash(value.revision)
-  assertHash(value.expectedRevision)
+  assertRequestedHash(value.revision, 'revision')
+  assertRequestedHash(value.expectedRevision, 'expectedRevision')
 
   return {
     revision: value.revision,

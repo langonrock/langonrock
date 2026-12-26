@@ -4,6 +4,7 @@ import { combineBundles, discoverBundles } from '../compile/tenant.ts'
 import { toTntConcepts } from '../compile/snapshot.ts'
 import { encodeTntParts, parseHeader } from '../store/format.ts'
 import { snapshotChecksums } from '../store/integrity.ts'
+import { InvalidRequestError } from './errors.ts'
 import { hash } from './format.ts'
 import { compileFolder, compileInput } from './input.ts'
 import { encodeSourceParts } from './sourcearchive.ts'
@@ -35,7 +36,7 @@ function validatePaths(inputs: CompiledInput[]): void {
       const path = `${source.bundle}/${source.path}`.toLowerCase()
 
       if (paths.has(path)) {
-        throw new Error(
+        throw new InvalidRequestError(
           'document paths must be unique across case-insensitive filesystems'
         )
       }

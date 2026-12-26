@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises'
 
+import { NotFoundError } from '../db/errors.ts'
 import { checkBytes, checkHeader } from './integrity.ts'
 
 import { HEADER_BYTES, decodeBlob, parseDir, parseHeader } from './format.ts'
@@ -83,8 +84,18 @@ function splitByBundle(manifest: string): Map<string, string> {
   )
 }
 
-async function readCurrent(root: string, tenant: string): Promise<string> {
-  const raw = await readFile(currentFile(root, tenant), 'utf8')
+/** The digest a legacy tenant points at, or a refusal that names the tenant. */
+export async function readCurrent(
+  root: string,
+  tenant: string
+): Promise<string> {
+  const raw = await readFile(currentFile(root, tenant), 'utf8').catch(
+    (cause: NodeJS.ErrnoException) => {
+      throw cause.code === 'ENOENT'
+        ? new NotFoundError(`no tenant "${tenant}" in this store`)
+        : cause
+    }
+  )
   const snapshot = raw.trim()
 
   if (snapshot === '') {
@@ -311,7 +322,7 @@ export async function openSnapshot(
       const found = byBundle.get(bundle)
 
       if (found === undefined) {
-        throw new Error(
+        throw new NotFoundError(
           `no bundle "${bundle}" in this tenant: found ${[...byBundle.keys()].join(', ')}`
         )
       }

@@ -1,6 +1,6 @@
 import { deleteBundle, listSource, readSource, transact } from '../db/api.ts'
 import { ConflictError } from '../db/errors.ts'
-import { assertHash, hash } from '../db/format.ts'
+import { assertRequestedHash, hash } from '../db/format.ts'
 import { assertBundleName, assertConceptPath } from '../store/sourcepaths.ts'
 import { requireWrite, validate } from './dbmsroutes.ts'
 import { HttpError } from './errors.ts'
@@ -30,7 +30,7 @@ function replaces(request: Request): string | undefined {
 
   const digest = header.replaceAll('"', '')
 
-  validate(() => assertHash(digest))
+  validate(() => assertRequestedHash(digest, 'If-Match'))
 
   return digest
 }

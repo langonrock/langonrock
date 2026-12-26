@@ -1,4 +1,7 @@
 import { dirname } from 'node:path'
+
+import { BusyError } from './errors.ts'
+
 import type NativeBinding from '../../native/bin/store-platform.node'
 
 // Bun requires a direct require to load and embed a Node-API addon.
@@ -28,7 +31,7 @@ export async function lock(path: string, shared = false): Promise<() => void> {
     await Bun.sleep(5)
   } while (performance.now() < deadline)
 
-  throw new Error('database busy: another process holds the lock')
+  throw new BusyError()
 }
 
 export function flushFile(path: string): void {

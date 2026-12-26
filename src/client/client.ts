@@ -4,6 +4,7 @@ import { remoteConnection } from './remote.ts'
 import type { DatabaseConnection } from '../types.ts'
 
 export { parseDsn } from './dsn.ts'
+export { LangonrockError } from './errors.ts'
 export { remoteConnection } from './remote.ts'
 
 /**

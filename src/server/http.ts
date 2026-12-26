@@ -1,17 +1,10 @@
-import {
-  ConflictError,
-  IndeterminateCommitError,
-  InvalidRequestError,
-  LegacyTenantError,
-  MissingDatabaseError
-} from '../db/errors.ts'
 import { readHead } from '../db/head.ts'
 import { createReadCache, withReader } from '../db/readcache.ts'
 import { searchTenant } from '../search/tenant.ts'
-import { currentFile } from '../store/paths.ts'
+import { assertTenantId, currentFile } from '../store/paths.ts'
 import { databaseResponse } from './dbmsroutes.ts'
 import { databaseBundle, databaseSource } from './dbsources.ts'
-import { HttpError } from './errors.ts'
+import { HttpError, errorResponse } from './errors.ts'
 import { bundlesResponse, sourceResponse } from './sourceroutes.ts'
 
 import type { SearchCache } from '../search/cache.ts'
@@ -118,11 +111,19 @@ function toRoute(parts: string[], tenant?: string): Route | undefined {
   return route
 }
 
+function decodeSegment(part: string): string {
+  try {
+    return decodeURIComponent(part)
+  } catch {
+    throw new HttpError(400, 'the path has a malformed percent escape')
+  }
+}
+
 function route(pathname: string): Route | undefined {
   const parts = pathname
     .split('/')
     .filter(part => part !== '')
-    .map(part => decodeURIComponent(part))
+    .map(decodeSegment)
 
   if (parts[0] !== 'v1') {
     return undefined
@@ -164,7 +165,7 @@ function resolveAccess(
       throw new HttpError(401, 'tenant required in path when no tokens exist')
     }
 
-    return { tenant: pathTenant, write: true }
+    return { tenant: assertTenantId(pathTenant), write: true }
   }
 
   const grant = tokens.get(bearer(request))
@@ -323,35 +324,10 @@ async function toResponse(request: Request, cause: unknown): Promise<Response> {
     await request.body?.cancel().catch(() => undefined)
   }
 
-  if (cause instanceof InvalidRequestError) {
-    return new Response(cause.message, { status: 400 })
-  }
-
-  if (cause instanceof HttpError) {
-    return new Response(cause.message, { status: cause.status })
-  }
-
-  if (cause instanceof ConflictError || cause instanceof LegacyTenantError) {
-    return Response.json(
-      { code: cause.code, message: cause.message },
-      { status: 409 }
-    )
-  }
-
-  if (cause instanceof MissingDatabaseError) {
-    return new Response(cause.message, { status: 409 })
-  }
-
-  if (cause instanceof IndeterminateCommitError) {
-    return Response.json(
-      { code: cause.code, message: cause.message, revision: cause.revision },
-      { status: 503 }
-    )
-  }
-
-  const message = cause instanceof Error ? cause.message : String(cause)
-
-  return new Response(message, { status: 404 })
+  return errorResponse(
+    cause,
+    `${request.method} ${new URL(request.url).pathname}`
+  )
 }
 
 /**
