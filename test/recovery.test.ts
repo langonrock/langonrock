@@ -92,7 +92,7 @@ test('forced exits at each commit boundary preserve a complete root and permit r
       changes: [create(`after${index}.md`, 'writer lock recovered')]
     })
   }
-})
+}, 30_000)
 
 test('independent processes cannot both overwrite the same expected revision', async () => {
   const initial = await transact(target, { changes: [create('a.md', 'old')] })

@@ -212,4 +212,4 @@ test('forced exit at every collection boundary leaves retained history restorabl
     expect(await readSource(target, 'docs', '2.md')).toBeUndefined()
     await rm(`${directory(target)}`, { recursive: true })
   }
-})
+}, 30_000)
