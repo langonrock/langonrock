@@ -22,6 +22,13 @@ const TRANSPORTS: Record<string, Transport> = {
 
 const WINDOWS_DRIVE = /^([a-z+]+:)\/*([A-Za-z]:[\\/].*)$/
 
+/** For messages and logs: the same connection string without its secret. */
+export function redactDsn(dsn: string): string {
+  return dsn
+    .replace(/([?&]token=)[^&#]*/gi, '$1***')
+    .replace(/(:\/\/[^/?#@]*:)[^/?#@]*@/, '$1***@')
+}
+
 function optional(value: string | null): string | undefined {
   return value === null || value === '' ? undefined : value
 }
@@ -76,7 +83,7 @@ export function parseDsn(dsn: string): Target {
   try {
     url = new URL(normalizeDsn(dsn))
   } catch {
-    throw new Error(`invalid dsn "${dsn}"`)
+    throw new Error(`invalid dsn "${redactDsn(dsn)}"`)
   }
 
   const transport = TRANSPORTS[url.protocol]

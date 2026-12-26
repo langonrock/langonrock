@@ -2,12 +2,14 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { z } from 'zod'
 
+import pkg from '../../package.json'
 import { open } from '../client/connection.ts'
 import { hash } from '../db/format.ts'
 import { adviceFor } from '../search/advice.ts'
 import { renderConcepts } from '../store/slice.ts'
 import { GET_LIMIT, MANIFEST_URI } from './constants.ts'
 import { registerDatabase } from './dbms.ts'
+import { untilInputEnds } from './stdio.ts'
 
 import type { McpOptions } from './dbms.ts'
 
@@ -498,7 +500,7 @@ export function createMcpServer(
   advice?: string,
   options: McpOptions = {}
 ): McpServer {
-  const server = new McpServer({ name: 'langonrock', version: '0.0.0' })
+  const server = new McpServer({ name: 'langonrock', version: pkg.version })
 
   registerManifest(server, connection, advice)
   registerSearch(server, connection)
@@ -536,8 +538,7 @@ export async function serveMcp(
   const transport = new StdioServerTransport()
 
   await server.connect(transport)
-  await new Promise<void>(resolve => {
-    transport.onclose = () => resolve()
-  })
+  await untilInputEnds(transport, process.stdin)
+  await server.close()
   await connection.close()
 }

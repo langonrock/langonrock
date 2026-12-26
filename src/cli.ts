@@ -15,7 +15,9 @@ import { DEFAULT_SUMMARY_WIDTH, compileBundle } from './compile/manifest.ts'
 import { estimateTokens } from './compile/tokens.ts'
 import { serveMcp } from './mcp/lazy.ts'
 import { createReadCache, withReader } from './db/readcache.ts'
+import { redactDsn } from './client/dsn.ts'
 import { serve } from './server/http.ts'
+import { drain, untilSignal } from './server/lifecycle.ts'
 import { ensureSource, loadSources } from './server/sources.ts'
 import { TOKENS_FILE, addToken, loadTokens } from './server/tokens.ts'
 import { resolveDataDir } from './store/datadir.ts'
@@ -587,7 +589,10 @@ const runServe: Command = async (_positionals, flags) => {
     console.error(`watching ${flags.watch} for tenant ${tenant}`)
   }
 
-  await new Promise<never>(() => undefined)
+  const signal = await untilSignal()
+
+  console.error(`${signal}: finishing open requests, then stopping`)
+  await drain(server)
 
   return 0
 }
@@ -857,7 +862,7 @@ const runGc: Command = async (_positionals, flags) => {
 const runMcp: Command = async (positionals, flags) => {
   const dsn = positionalAt(positionals, 1, 'dsn')
 
-  console.error(`langonrock mcp serving ${dsn} over stdio`)
+  console.error(`langonrock mcp serving ${redactDsn(dsn)} over stdio`)
   await serveMcp(dsn, { databaseTools: flags['database-tools'] === true })
 
   return 0

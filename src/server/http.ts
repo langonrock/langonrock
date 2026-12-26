@@ -5,6 +5,7 @@ import { assertTenantId, currentFile } from '../store/paths.ts'
 import { databaseResponse } from './dbmsroutes.ts'
 import { databaseBundle, databaseSource } from './dbsources.ts'
 import { HttpError, errorResponse } from './errors.ts'
+import { claimSocket } from './lifecycle.ts'
 import { bundlesResponse, sourceResponse } from './sourceroutes.ts'
 
 import type { SearchCache } from '../search/cache.ts'
@@ -494,14 +495,29 @@ function listenerFor(options: ServeOptions): Record<string, unknown> {
   return listener
 }
 
+function listen(
+  release: (() => void) | undefined,
+  options: Parameters<typeof Bun.serve>[0]
+): LangonrockServer {
+  try {
+    return Bun.serve(options)
+  } catch (cause) {
+    release?.()
+
+    throw cause
+  }
+}
+
 export function serve(options: ServeOptions): LangonrockServer {
   const tokens = options.tokens ?? new Map<string, Grant>()
 
   assertSafeToBind(options, tokens)
 
   const cache = options.readers ?? createReadCache(options.root)
+  const release =
+    options.unix === undefined ? undefined : claimSocket(options.unix)
 
-  const server = Bun.serve({
+  const server = listen(release, {
     ...listenerFor(options),
     // A backstop against something absurd, not the concept limit. The route
     // reads the body and answers 413 itself, which keeps the status and the
@@ -541,10 +557,14 @@ export function serve(options: ServeOptions): LangonrockServer {
 
   const stop = server.stop.bind(server)
 
-  server.stop = close => {
-    cache.close()
+  server.stop = async close => {
+    if (close === true) {
+      cache.close()
+    }
 
-    return stop(close)
+    await stop(close)
+    cache.close()
+    release?.()
   }
 
   return server
