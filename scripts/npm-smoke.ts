@@ -2,17 +2,19 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { resolve } from 'node:path'
 
+import pkg from '../package.json'
 import { serve } from '../src/server/http.ts'
 
 /**
- * Installs the package the way a Node application does and uses the client from
- * plain `node`. Bundling the source proves less: Node refuses TypeScript inside
- * node_modules, so an entry point can bundle cleanly and still never load.
+ * Installs both npm packages the way an application does. The clients run on
+ * plain `node`, because Node refuses TypeScript inside node_modules and an entry
+ * point can bundle cleanly and still never load. The engine runs on Bun, with
+ * the adapter that came in the package and no compiler.
  */
 const repo = resolve(import.meta.dir, '..')
 const root = await mkdtemp(`${tmpdir()}/langonrock-client-smoke-`)
 const app = `${root}/app`
-const tarball = `${root}/package.tgz`
+const clients = ['langonrock/client', 'langonrock-client']
 const grant = { tenant: 'smoke', write: true }
 
 async function command(args: string[], cwd: string): Promise<void> {
@@ -28,8 +30,8 @@ async function command(args: string[], cwd: string): Promise<void> {
   }
 }
 
-const consumer = (dsn: string, path: string) => `
-import { connect, LangonrockError } from 'langonrock/client'
+const consumer = (client: string, dsn: string, path: string) => `
+import { connect, LangonrockError } from '${client}'
 
 const knowledge = connect(${JSON.stringify(dsn)})
 await knowledge.ping()
@@ -45,7 +47,7 @@ await knowledge.close()
 
 const servers = [
   {
-    path: 'http.md',
+    path: 'http',
     server: serve({
       root: `${root}/data`,
       port: 0,
@@ -58,7 +60,7 @@ const servers = [
     ? []
     : [
         {
-          path: 'unix.md',
+          path: 'unix',
           server: serve({
             root: `${root}/data`,
             unix: `${root}/smoke.sock`,
@@ -69,22 +71,31 @@ const servers = [
       ])
 ]
 
+const embedded = `
+import { open } from 'langonrock'
+const connection = open(${JSON.stringify(`okf://${root}/embedded?tenant=smoke`)})
+await connection.writeSource('docs', 'a.md', '# No compiler')
+if (!(await connection.manifest()).includes('a\\tdocs')) throw new Error('no row')
+await connection.close()
+`
+
 try {
-  await command([process.execPath, 'scripts/build-client.ts'], repo)
-  await command(
-    [process.execPath, 'pm', 'pack', '--ignore-scripts', '--filename', tarball],
-    repo
-  )
+  await command([process.execPath, 'scripts/pack-npm.ts', '--out', root], repo)
   await Bun.write(
     `${app}/package.json`,
     JSON.stringify({
       private: true,
       type: 'module',
-      dependencies: { langonrock: '../package.tgz' }
+      dependencies: {
+        langonrock: `../langonrock-${pkg.version}.tgz`,
+        'langonrock-client': `../langonrock-client-${pkg.version}.tgz`
+      }
     })
   )
   await command([process.execPath, 'install', '--ignore-scripts'], app)
-
+  await Bun.write(`${app}/embedded.ts`, embedded)
+  await command([process.execPath, 'embedded.ts'], app)
+  await rm(`${app}/embedded.ts`)
   await Bun.write(
     `${app}/tsconfig.json`,
     JSON.stringify({
@@ -98,20 +109,24 @@ try {
     })
   )
 
-  for (const { path, server, dsn } of servers) {
-    await Bun.write(
-      `${app}/${path.replace('.md', '.ts')}`,
-      consumer(dsn(server.port), path)
-    )
+  const programs = servers.flatMap(({ path, server, dsn }) =>
+    clients.map((client, index) => ({
+      name: `${path}-${index}`,
+      source: consumer(client, dsn(server.port), `${path}${index}.md`)
+    }))
+  )
+
+  for (const { name, source } of programs) {
+    await Bun.write(`${app}/${name}.ts`, source)
   }
 
   await command(['node', `${repo}/node_modules/typescript/bin/tsc`], app)
 
-  for (const { path } of servers) {
-    await command(['node', path.replace('.md', '.js')], app)
+  for (const { name } of programs) {
+    await command(['node', `${name}.js`], app)
   }
 
-  process.stdout.write('installed client works and type-checks from node\n')
+  process.stdout.write('installed npm packages work without a compiler\n')
 } finally {
   for (const { server } of servers) {
     await server.stop(true)

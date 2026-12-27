@@ -1,7 +1,23 @@
 {
   "name": "langonrock",
   "version": "0.3.0",
-  "description": "Compiles OKF knowledge bundles into a dense, token-efficient manifest for AI agents",
+  "description": "A document database for what your agents know: Markdown in, atomic commits, history, and fewer tokens per read",
+  "keywords": [
+    "mcp",
+    "ai-agents",
+    "knowledge-base",
+    "document-database",
+    "markdown",
+    "bm25",
+    "okf"
+  ],
+  "homepage": "https://langonrock.com",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/langonrock/langonrock.git"
+  },
+  "bugs": "https://github.com/langonrock/langonrock/issues",
+  "mcpName": "io.github.langonrock/langonrock",
   "type": "module",
   "license": "MIT",
   "engines": {
@@ -24,6 +40,7 @@
     "native/*.c",
     "native/*.h",
     "native/README.md",
+    "native/prebuilt",
     "scripts/build-native.ts"
   ],
   "scripts": {
@@ -36,6 +53,7 @@
     "build": "bun scripts/build.ts",
     "build:native": "bun scripts/build-native.ts",
     "build:client": "bun scripts/build-client.ts",
+    "pack:npm": "bun scripts/pack-npm.ts",
     "prepack": "bun run build:client",
     "check:dependencies": "bun scripts/check-runtime-dependencies.ts",
     "check:deadcode": "knip",

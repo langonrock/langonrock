@@ -674,7 +674,7 @@ bun src/cli.ts query &quot;okf://$blueprint_store?tenant=smoke&quot; search chur
 bun scripts/native-smoke.ts
 bun scripts/package-smoke.ts
 bun scripts/source-smoke.ts
-bun scripts/client-smoke.ts
+bun scripts/npm-smoke.ts
 </code></pre>
             <p>
               Use a build check for packaging changes.
@@ -693,9 +693,11 @@ bun scripts/client-smoke.ts
               commits through compiled MCP, reopens, and verifies from outside
               the repository. The source-package check audits the tarball,
               installs it in a temporary consumer, compiles the C adapter, and
-              verifies persistence. The client check installs the same tarball
-              and uses <code>langonrock/client</code> from plain
-              <code>node</code>. Package manager network access may be needed.
+              verifies persistence. The npm check installs both packages, uses
+              <code>langonrock/client</code> and
+              <code>langonrock-client</code> from plain <code>node</code>, and
+              opens a database with the prebuilt adapter. Package manager
+              network access may be needed.
             </p>
           </details>
           <details class="card" id="native-performance-protocol">

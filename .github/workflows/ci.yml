@@ -58,4 +58,21 @@ jobs:
 
       - run: bun scripts/source-smoke.ts
 
-      - run: bun scripts/client-smoke.ts
+      - run: bun scripts/npm-smoke.ts
+
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - run: docker build --tag langonrock:ci .
+
+      - name: Write and read through a volume
+        run: |
+          set -eu
+          run() { docker run --rm -i --mount type=volume,src=ci,dst=/data langonrock:ci "$@"; }
+
+          echo '# Container marker' | run query 'okf:///data?tenant=ci' write docs a.md --create
+          run query 'okf:///data?tenant=ci' search marker | grep -q '^# hits: 1 direct'

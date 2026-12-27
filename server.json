@@ -1,0 +1,45 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.langonrock/langonrock",
+  "title": "Lang on Rock",
+  "description": "Document database for agent knowledge: search, read, and commit Markdown with history",
+  "websiteUrl": "https://langonrock.com",
+  "repository": {
+    "url": "https://github.com/langonrock/langonrock",
+    "source": "github"
+  },
+  "version": "0.3.0",
+  "packages": [
+    {
+      "registryType": "oci",
+      "identifier": "ghcr.io/langonrock/langonrock:0.3.0",
+      "transport": { "type": "stdio" },
+      "runtimeArguments": [
+        {
+          "type": "named",
+          "name": "--mount",
+          "value": "type=volume,src={volume},dst=/data",
+          "variables": {
+            "volume": {
+              "description": "Docker volume that keeps the database",
+              "default": "langonrock"
+            }
+          }
+        }
+      ],
+      "packageArguments": [
+        { "type": "positional", "value": "mcp" },
+        {
+          "type": "positional",
+          "value": "okf:///data?tenant={tenant}",
+          "variables": {
+            "tenant": {
+              "description": "Database to use inside the volume. The first write creates it",
+              "default": "default"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

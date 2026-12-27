@@ -129,7 +129,7 @@ bun run build
 bun scripts/native-smoke.ts
 bun scripts/package-smoke.ts
 bun scripts/source-smoke.ts
-bun scripts/client-smoke.ts
+bun scripts/npm-smoke.ts
 ```
 
 Use a build check for packaging changes. [scripts/build.ts](../../../scripts/build.ts)
@@ -142,8 +142,7 @@ Each executable must be built on the matching OS/architecture so its embedded
 addon matches Bun. The package smoke check imports, commits through compiled
 MCP, reopens, and verifies from outside the repository. The source-package check
 audits the tarball, installs it in a temporary consumer, compiles the C adapter,
-and verifies persistence. The client check installs the same tarball and uses
-`langonrock/client` from plain `node`. Package manager network access may be needed.
+and verifies persistence. The npm check installs both packages, uses `langonrock/client` and `langonrock-client` from plain `node`, and opens a database with the prebuilt adapter. Package manager network access may be needed.
 
 ## Native performance protocol
 

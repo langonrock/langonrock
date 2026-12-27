@@ -2,6 +2,8 @@
 import { $ } from 'bun'
 import { parseArgs } from 'node:util'
 
+import { repairSignature } from './sign.ts'
+
 const { values } = parseArgs({
   args: Bun.argv.slice(2),
   options: {
@@ -31,3 +33,5 @@ if (target === undefined) {
 } else {
   await $`bun build ${compile} --target=${target} src/cli.ts --outfile ${outfile}`
 }
+
+await repairSignature(outfile)
