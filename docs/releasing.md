@@ -18,7 +18,8 @@ These steps need an owner, and each one happens once.
 ### npm
 
 npm accepts a workflow without a stored token, but only for a package that
-exists. Publish the first version by hand:
+exists. Publish the first version by hand, with an account that has two-factor
+authentication:
 
 ```sh
 npm login
@@ -27,9 +28,11 @@ npm publish ./langonrock-client-0.3.0.tgz --access public
 npm publish ./langonrock-0.3.0.tgz --access public
 ```
 
-Then open the settings of each package on npmjs.com. Add a trusted publisher with
-organization `langonrock`, repository `langonrock`, and workflow `release.yml`.
-Tell the workflow that it can publish:
+Do the rest on the day of the next release, because npm drops a trusted publisher
+that does not publish within two days. Open the settings of each package on
+npmjs.com. Add a trusted publisher with organization `langonrock`, repository
+`langonrock`, and workflow `release.yml`. Then tell the workflow that it can
+publish:
 
 ```sh
 gh variable set NPM_TRUSTED_PUBLISHING --body true --repo langonrock/langonrock
