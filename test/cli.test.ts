@@ -82,7 +82,7 @@ describe('cli', () => {
     expect(await Bun.file(log).text()).toBe('precious\n')
   })
 
-  test.each(['./data', 'a dir', 'odd?name#1'])(
+  test.each(['./data', 'a dir', 'odd#50%'])(
     'the database commands use a relative --data %s where they run',
     async data => {
       const cwd = await mkdtemp(join(scratch, 'relative-'))
