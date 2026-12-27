@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.3.1
+
+Released on 2026-12-27.
+
+### Fixes
+
+- `transact`, `history` and `restore` accept a relative `--data`. Before, they
+  dropped the start of the path, so `--data ./data` meant `/data`. A process that
+  may write there would have put the database in the wrong place.
+- `okf://./data`, `okf://data` and `okf+unix://tmp/okf.sock` are refused. With two
+  slashes, the first part of the path is a host name, and it was dropped without a
+  warning. Write three slashes and an absolute path.
+
 ## 0.3.0: connection layer
 
 Released on 2026-12-27, together with the native document DBMS below.

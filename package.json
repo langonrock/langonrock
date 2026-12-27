@@ -1,6 +1,6 @@
 {
   "name": "langonrock",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "A document database for what your agents know: Markdown in, atomic commits, history, and fewer tokens per read",
   "keywords": [
     "mcp",
