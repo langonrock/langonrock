@@ -23,9 +23,9 @@ authentication:
 
 ```sh
 npm login
-gh release download v0.3.0 --repo langonrock/langonrock --pattern '*.tgz'
-npm publish ./langonrock-client-0.3.0.tgz --access public
-npm publish ./langonrock-0.3.0.tgz --access public
+gh release download v0.3.1 --repo langonrock/langonrock --pattern '*.tgz'
+npm publish ./langonrock-client-0.3.1.tgz --access public
+npm publish ./langonrock-0.3.1.tgz --access public
 ```
 
 Do the rest on the day of the next release, because npm drops a trusted publisher

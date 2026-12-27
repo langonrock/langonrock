@@ -82,6 +82,48 @@ describe('cli', () => {
     expect(await Bun.file(log).text()).toBe('precious\n')
   })
 
+  test.each(['./data', 'a dir', 'odd#50%'])(
+    'the database commands use a relative --data %s where they run',
+    async data => {
+      const cwd = await mkdtemp(join(scratch, 'relative-'))
+      const batch = {
+        changes: [
+          { operation: 'write', bundle: 'docs', path: 'a.md', content: '# A\n' }
+        ]
+      }
+
+      const inside = async (...args: string[]) => {
+        const child = Bun.spawn(
+          ['bun', CLI, ...args, '--data', data, '--tenant', 't'],
+          { cwd, stdout: 'pipe', stderr: 'pipe' }
+        )
+
+        return {
+          out: await new Response(child.stdout).text(),
+          code: await child.exited
+        }
+      }
+
+      await Bun.write(join(cwd, 'batch.json'), JSON.stringify(batch))
+
+      expect((await inside('transact', '--from', 'batch.json')).code).toBe(0)
+      expect((await inside('manifest')).out).toContain('a\tdocs')
+
+      const { revisions } = JSON.parse((await inside('history')).out) as {
+        revisions: { revision: string }[]
+      }
+      const current = revisions[0]?.revision ?? ''
+
+      expect(revisions).toHaveLength(1)
+      expect(
+        (await inside('restore', current, '--expected-revision', current)).code
+      ).toBe(0)
+      expect(
+        await Array.fromAsync(new Bun.Glob('*').scan({ cwd, onlyFiles: false }))
+      ).toHaveLength(2)
+    }
+  )
+
   test('--out writes a file and keeps stdout clean', async () => {
     const target = join(scratch, 'manifest.tsv')
     const result = await run(['compile', FIXTURE, '--out', target])

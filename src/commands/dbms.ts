@@ -1,4 +1,4 @@
-import { open } from '../client/connection.ts'
+import { embeddedConnection } from '../client/connection.ts'
 import { repair } from '../db/repair.ts'
 import { verify } from '../db/verify.ts'
 import { resolveDataDir } from '../store/datadir.ts'
@@ -131,7 +131,7 @@ export async function databaseCommand(
     return maintenance(target, positionals, flags)
   }
 
-  const connection = open(`okf://${root}?tenant=${target.tenant}`)
+  const connection = embeddedConnection({ path: root, tenant: target.tenant })
 
   try {
     return await queryDatabase(connection, verb, positionals.slice(1), flags)
