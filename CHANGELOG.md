@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased: connection layer
+## 0.3.0: connection layer
+
+Released on 2026-12-27, together with the native document DBMS below.
 
 ### Fixes
 
@@ -54,7 +56,7 @@ changed. The first search of a process still builds the whole index.
 Thirty alternating pairs of the read workload in `bench/dbms` at 5,000 concepts
 give identical outputs, and every median read time is within 3% of before.
 
-## Unreleased: native document DBMS
+## 0.3.0: native document DBMS
 
 Recorded on 2026-09-21. Implementation commit: `6c3a94b`. Supporting
 documentation commit: `9453d6c`.
@@ -67,9 +69,9 @@ Measured import, warm search, document reads, and edit-to-search times improved.
 Opening and first-search times increased slightly, import memory increased, and
 retained disk usage increased substantially. Manifest size is unchanged.
 
-**Release acceptance remains open.** Local correctness and packaging checks pass,
-but five performance checks remain inconclusive and Linux/Windows execution is
-still pending. This entry documents an unreleased change, not a published version.
+**Performance acceptance remains open.** Five performance checks are inconclusive.
+CI runs the native build, the test suite and the smoke checks on Linux, macOS and
+Windows. The measurements below come from one macOS arm64 machine.
 
 ### Features
 
