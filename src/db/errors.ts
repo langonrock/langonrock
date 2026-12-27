@@ -1,4 +1,18 @@
-export class InvalidRequestError extends Error {}
+export class InvalidRequestError extends Error {
+  readonly code = 'INVALID_REQUEST'
+}
+
+export class NotFoundError extends Error {
+  readonly code = 'NOT_FOUND'
+}
+
+export class BusyError extends Error {
+  readonly code = 'BUSY'
+
+  constructor() {
+    super('database busy: another process holds the lock')
+  }
+}
 
 export class LegacyTenantError extends Error {
   readonly code = 'LEGACY_TENANT'
@@ -21,6 +35,8 @@ export class ConflictError extends Error {
 }
 
 export class MissingDatabaseError extends Error {
+  readonly code = 'NO_DATABASE'
+
   constructor() {
     super(
       'tenant has no source directory or native database; import or migrate original sources first'

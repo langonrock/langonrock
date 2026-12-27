@@ -587,7 +587,7 @@ describe('failures', () => {
     const result = await broken.callTool({ name: 'manifest', arguments: {} })
 
     expect(result.isError).toBe(true)
-    expect(firstText(result)).toContain('ENOENT')
+    expect(firstText(result)).toContain('no tenant "absent"')
 
     await broken.close()
   })

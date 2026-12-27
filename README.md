@@ -58,7 +58,7 @@ bun run build:native
 bun src/cli.ts --help
 ```
 
-Source installation needs a C compiler for the native adapter, or an MSVC developer environment on Windows. Standalone binaries embed their adapter. Local validation of this conversion covers macOS arm64; Linux and Windows execution remains a release gate. See [installation and platform verification](docs/dbms.md#install-and-platform-verification).
+Source installation needs a C compiler for the native adapter, or an MSVC developer environment on Windows. Standalone binaries embed their adapter. CI runs the native build, the test suite and the smoke checks on Linux, macOS and Windows. See [installation and platform verification](docs/dbms.md#install-and-platform-verification).
 
 Point it at a folder of bundles, where every immediate subdirectory is one bundle:
 
@@ -176,7 +176,37 @@ okf:///var/data?tenant=acme            embedded, direct file access
 okf+unix:///tmp/okf.sock?tenant=acme   local daemon over a unix socket
 okf+http://host:7777?token=...         remote, tenant resolved from the token
 okf+https://host:7777?token=...        the same over tls
+langonrock://:token@host:7777/acme     the same, in the shape of a database url
 ```
+
+`langonrock://` uses port 7777 when you omit it. It always uses TLS, except on `localhost`, `127.0.0.1` and `[::1]`.
+
+Set `LANGONROCK_URL` and you can omit the connection string. `open()`, `connect()`, `langonrock query`, `langonrock ping` and `langonrock mcp` all read it. That also keeps the token out of your shell history and the process list.
+
+```sh
+export LANGONROCK_URL='langonrock://:9f3c1e…@knowledge.example.com/acme'
+langonrock ping
+langonrock query search orders
+```
+
+A remote call fails after 60 seconds. Add `timeout=<ms>` to the query string to change that, or `timeout=0` to wait forever.
+
+### Errors
+
+Every failure that a caller can act on has a stable `code`. It is the same for an embedded and a remote connection. The HTTP body is `{"code": "…", "message": "…"}`.
+
+| `code`                 | Meaning                                                                      |
+| ---------------------- | ---------------------------------------------------------------------------- |
+| `CONFLICT`             | The document or the expected revision changed. Read it again, then retry.    |
+| `BUSY`                 | Another process held the write lock for five seconds. Retry later.           |
+| `INDETERMINATE_COMMIT` | The commit may have succeeded. Look for its `revision` before a retry.       |
+| `NOT_FOUND`            | No such tenant, bundle or document.                                          |
+| `NO_DATABASE`          | The tenant has no database yet. The first write creates it.                  |
+| `INVALID_REQUEST`      | A name, path, hash or body is malformed.                                     |
+| `UNAUTHENTICATED`      | The token is missing or unknown. `FORBIDDEN` means it lacks this permission. |
+| `CONNECTION_FAILED`    | Remote only. Nothing answered at that address.                               |
+| `TIMEOUT`              | Remote only. A write may still have committed.                               |
+| `INTERNAL`             | Remote only. The server log has the cause.                                   |
 
 The daemon is usually what you want locally. Several clients share one process with warm indexes, so no agent invocation pays cold start.
 
@@ -202,6 +232,8 @@ langonrock serving /home/me/okf/data on /tmp/okf.sock (0 tokens, 1 writable tena
 ```
 
 Those three lines say it compiled, it is watching, and it is listening. You do not need a separate `sync` first, and you do not need `langonrock watch` in another terminal. Running both would put two watchers on one tenant.
+
+`SIGTERM` and `SIGINT` stop the daemon after it answers the requests it accepted. If a daemon is killed, the next one replaces the socket it left behind. It never replaces a socket that another program may use. `GET /healthz` answers `200` without a token, for a load balancer or a supervisor.
 
 Without `--socket` the daemon listens on `<data>/langonrock.sock`.
 
@@ -414,7 +446,7 @@ await knowledge.writeSource('sales', 'tables/orders.md', edited, before?.hash)
 await knowledge.sync()
 ```
 
-It runs on Node, Deno, Electron, Tauri and the browser. A test checks that by bundling the entry point for Node and failing on any `Bun.` reference or filesystem import.
+It runs on Node, Deno, Electron, Tauri and the browser. The package ships it as plain JavaScript with type declarations. CI installs the package, then reads and writes through it from `node`. A unix socket needs Bun, or Node 20.16 or newer.
 
 For a desktop app, use one HTTP client with two configurations. Locally, ship the `langonrock` binary as a sidecar and spawn `langonrock serve --socket <path>`. Remotely, point the same client at a server with a token. The client has no filesystem to open, so it refuses an embedded `okf://` string with an explanation instead of failing silently.
 
@@ -754,8 +786,9 @@ A deployment that only ever reads pays all 619 for nothing. That is the argument
 | `get <id…>`     | Fetch concepts by id                                      |
 | `serve`         | Run the daemon                                            |
 | `token`         | Mint a token and record its grant                         |
-| `query <dsn> …` | Any read or write verb over any dsn                       |
-| `mcp <dsn>`     | Serve MCP over stdio                                      |
+| `ping [dsn]`    | Check that a store answers, for scripts and probes        |
+| `query [dsn] …` | Any read or write verb over any dsn                       |
+| `mcp [dsn]`     | Serve MCP over stdio                                      |
 | `gc`            | Collect old and partial snapshots                         |
 
 `query` takes `manifest`, `snapshot`, `search`, `get`, `source`, `read`, `write`, `delete`, `delete-bundle`, `sync`, `transact`, `history`, and `restore`. Migration, export, verification, and repair are local maintenance commands. [Database examples](docs/dbms.md#cli-http-and-mcp) show the additional flags.

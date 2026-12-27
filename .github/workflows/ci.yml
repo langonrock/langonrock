@@ -57,3 +57,5 @@ jobs:
       - run: bun scripts/package-smoke.ts
 
       - run: bun scripts/source-smoke.ts
+
+      - run: bun scripts/client-smoke.ts

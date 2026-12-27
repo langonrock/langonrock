@@ -6,6 +6,7 @@ import { compileInput } from './input.ts'
 import { applyChanges } from './changes.ts'
 import { decodeBlob } from '../store/format.ts'
 import { reconstruct } from './reader.ts'
+import { serialized } from './queue.ts'
 import { readHead } from './head.ts'
 import { importChanges } from './importchanges.ts'
 import { importedBundles } from './importbundles.ts'
@@ -16,8 +17,9 @@ import { prepareChanges } from './transaction.ts'
 import { assertSummaryWidth } from './validation.ts'
 
 import type { RevisionResult } from '../types.ts'
+import type { ScannedImport } from './importscan.ts'
 import type { ImportLocation } from './importstate.ts'
-import type { DatabaseTarget, Head, Prepared } from './types.ts'
+import type { DatabaseTarget, Prepared } from './types.ts'
 import type { CommitObserver } from './publish.ts'
 import type { BaseData } from './base.ts'
 import type { DocumentChange } from '../types.ts'
@@ -80,17 +82,23 @@ function candidate(
     : prepareChanges(base, changes, target.tenant, bundles)
 }
 
+function releaseScans(scans: ScannedImport[]): void {
+  for (const scan of scans) {
+    releaseBuffer(scan.artifact.bytes)
+  }
+}
+
 async function existing(
   target: DatabaseTarget,
-  locations: ImportLocation[],
-  options: ImportOptions
+  scans: ScannedImport[],
+  options: ImportOptions,
+  deadline: number
 ) {
-  const scans = await scanImports(locations)
   let base: BaseData | undefined
   let transferred = false
 
   try {
-    base = await readBase(target, true)
+    base = await readBase(target, { includeImports: true, deadline })
 
     const mappings = new Map(
       base.head.imports?.map(reference => [
@@ -125,11 +133,44 @@ async function existing(
     base?.release()
 
     if (!transferred) {
-      for (const scan of scans) {
-        releaseBuffer(scan.artifact.bytes)
-      }
+      releaseScans(scans)
     }
   }
+}
+
+interface ImportRun {
+  locations: ImportLocation[]
+  options: ImportOptions
+  observe: CommitObserver | undefined
+  /** Read before the commit took its turn, unless there was no database yet. */
+  scans: ScannedImport[] | undefined
+}
+
+async function importLatest(
+  target: DatabaseTarget,
+  { locations, options, observe, scans }: ImportRun,
+  deadline: number
+): Promise<RevisionResult> {
+  if ((await readHead(target)) === undefined) {
+    releaseScans(scans ?? [])
+
+    const prepared = await prepareFolders(
+      locations,
+      target.tenant,
+      options.summaryWidth
+    )
+
+    return commit(target, { base: undefined, prepared }, { observe, deadline })
+  }
+
+  const { result, candidate } = await existing(
+    target,
+    scans ?? (await scanImports(locations)),
+    options,
+    deadline
+  )
+
+  return result ?? commit(target, candidate, { observe, deadline })
 }
 
 export async function importFolders(
@@ -148,28 +189,20 @@ export async function importFolders(
 
   await requireNative(target)
 
-  let candidate: { base: Head | undefined; prepared: Prepared }
+  return serialized(
+    target,
+    async () => {
+      const scans =
+        (await readHead(target)) === undefined
+          ? undefined
+          : await scanImports(locations)
 
-  if ((await readHead(target)) === undefined) {
-    candidate = {
-      base: undefined,
-      prepared: await prepareFolders(
-        locations,
-        target.tenant,
-        options.summaryWidth
+      return serialized(target, deadline =>
+        importLatest(target, { locations, options, observe, scans }, deadline)
       )
-    }
-  } else {
-    const prepared = await existing(target, locations, options)
-
-    if (prepared.result !== undefined) {
-      return prepared.result
-    }
-
-    candidate = prepared.candidate
-  }
-
-  return commit(target, candidate, observe)
+    },
+    'import'
+  )
 }
 
 export function importFolder(

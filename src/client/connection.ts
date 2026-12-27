@@ -1,11 +1,12 @@
 import { requireNative, transact } from '../db/api.ts'
+import { readHead } from '../db/head.ts'
 import { history } from '../db/history.ts'
 import { createReadCache, withReader } from '../db/readcache.ts'
 import { restore } from '../db/restore.ts'
 import { searchTenant } from '../search/tenant.ts'
 import { resolveDataDir } from '../store/datadir.ts'
 import { assertTenantId } from '../store/paths.ts'
-import { parseDsn } from './dsn.ts'
+import { parseDsn, resolveDsn } from './dsn.ts'
 import { remoteConnection } from './remote.ts'
 import { sourceWriting } from './sourcewriting.ts'
 
@@ -41,6 +42,9 @@ function embeddedConnection(target: Target): DatabaseConnection {
 
   return {
     transport: 'embedded',
+    ping: async () => {
+      await readHead(active())
+    },
     snapshot: () =>
       withReader(cache, tenant, ({ reader }) =>
         Promise.resolve(reader.snapshot)
@@ -76,8 +80,9 @@ function embeddedConnection(target: Target): DatabaseConnection {
   }
 }
 
-export function open(dsn: string): DatabaseConnection {
-  const target = parseDsn(dsn)
+/** Without an argument it reads `LANGONROCK_URL`. */
+export function open(dsn?: string): DatabaseConnection {
+  const target = parseDsn(resolveDsn(dsn))
 
   if (target.transport === 'npipe') {
     throw new Error(NPIPE_UNSUPPORTED)

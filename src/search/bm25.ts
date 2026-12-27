@@ -61,7 +61,10 @@ interface PostingList {
 }
 
 export interface Bm25Index {
+  /** Ids by slot. A deleted document leaves an empty id until a slot is reused. */
   ids: string[]
+  /** How many slots hold a document. */
+  documents: number
   lengths: number[]
   averageLength: number
   postings: Map<string, PostingList>
@@ -148,6 +151,34 @@ function trim(list: PostingList): PostingList {
   return { documents, frequencies, length: list.length }
 }
 
+interface Counted {
+  counts: Map<string, number>
+  length: number
+}
+
+function count(entry: Document): Counted {
+  const body = tokenize(entry.text)
+  const fields = entry.fields === undefined ? [] : tokenize(entry.fields)
+  const names = entry.names === undefined ? [] : tokenize(entry.names)
+  const counts = new Map<string, number>()
+
+  addWeighted(counts, body, 1)
+  addWeighted(counts, fields, FIELD_WEIGHT)
+  addWeighted(counts, names, NAME_WEIGHT)
+
+  return {
+    counts,
+    length:
+      body.length + fields.length * FIELD_WEIGHT + names.length * NAME_WEIGHT
+  }
+}
+
+function averageOf(lengths: number[], documents: number): number {
+  const total = lengths.reduce((sum, length) => sum + length, 0)
+
+  return documents === 0 ? 0 : total / documents
+}
+
 export interface IndexBuilder {
   add: (document: Document) => void
   build: () => Bm25Index
@@ -165,20 +196,10 @@ export function createIndexBuilder(): IndexBuilder {
   return {
     add: entry => {
       const document = ids.length
-      const body = tokenize(entry.text)
-      const fields = entry.fields === undefined ? [] : tokenize(entry.fields)
-      const names = entry.names === undefined ? [] : tokenize(entry.names)
+      const { counts, length } = count(entry)
 
       ids.push(entry.id)
-      lengths.push(
-        body.length + fields.length * FIELD_WEIGHT + names.length * NAME_WEIGHT
-      )
-
-      const counts = new Map<string, number>()
-
-      addWeighted(counts, body, 1)
-      addWeighted(counts, fields, FIELD_WEIGHT)
-      addWeighted(counts, names, NAME_WEIGHT)
+      lengths.push(length)
 
       for (const [term, frequency] of counts) {
         let list = postings.get(term)
@@ -196,12 +217,11 @@ export function createIndexBuilder(): IndexBuilder {
         postings.set(term, trim(list))
       }
 
-      const total = lengths.reduce((sum, length) => sum + length, 0)
-
       return {
         ids,
+        documents: ids.length,
         lengths,
-        averageLength: ids.length === 0 ? 0 : total / ids.length,
+        averageLength: averageOf(lengths, ids.length),
         postings
       }
     }
@@ -216,6 +236,142 @@ export function buildIndex(documents: Document[]): Bm25Index {
   }
 
   return builder.build()
+}
+
+/** One document before and after a commit. Absent means created or deleted. */
+export interface DocumentEdit {
+  before?: Document
+  after?: Document
+}
+
+interface PostingEdit {
+  slot: number
+  /** Zero removes the posting. */
+  frequency: number
+}
+
+/** Copies `list` with `edits` applied, so an index in use never changes. */
+function patched(
+  list: PostingList | undefined,
+  edits: PostingEdit[]
+): PostingList {
+  const { documents, frequencies, length } = list ?? createList()
+  const next: PostingList = {
+    documents: new Uint32Array(length + edits.length),
+    frequencies: new Uint32Array(length + edits.length),
+    length: 0
+  }
+  let read = 0
+
+  const copyUntil = (slot: number): void => {
+    while (read < length && (documents[read] ?? 0) < slot) {
+      push(next, documents[read] ?? 0, frequencies[read] ?? 0)
+      read++
+    }
+  }
+
+  for (const { slot, frequency } of edits.sort((a, b) => a.slot - b.slot)) {
+    copyUntil(slot)
+
+    if (read < length && documents[read] === slot) {
+      read++
+    }
+
+    if (frequency > 0) {
+      push(next, slot, frequency)
+    }
+  }
+
+  copyUntil(Infinity)
+
+  return trim(next)
+}
+
+type Touched = Map<string, PostingEdit[]>
+
+const NOTHING: Counted = { counts: new Map(), length: 0 }
+
+function touch(
+  touched: Touched,
+  slot: number,
+  old: Counted,
+  now: Counted
+): void {
+  for (const term of new Set([...old.counts.keys(), ...now.counts.keys()])) {
+    const frequency = now.counts.get(term) ?? 0
+
+    if (frequency !== (old.counts.get(term) ?? 0)) {
+      const edits = touched.get(term) ?? []
+
+      edits.push({ slot, frequency })
+      touched.set(term, edits)
+    }
+  }
+}
+
+/**
+ * A matched token can share the storage of the text it came from. As a key it
+ * would keep that whole text alive for as long as the term stays indexed, and
+ * a chain of derived indexes would collect one old text per commit.
+ */
+function unshared(term: string): string {
+  return Buffer.from(term).toString()
+}
+
+function patchedPostings(
+  previous: Map<string, PostingList>,
+  touched: Touched
+): Map<string, PostingList> {
+  const postings = new Map(previous)
+
+  for (const [term, edits] of touched) {
+    const list = patched(postings.get(term), edits)
+
+    if (list.length === 0) {
+      postings.delete(term)
+    } else {
+      postings.set(previous.has(term) ? term : unshared(term), list)
+    }
+  }
+
+  return postings
+}
+
+/**
+ * The index a full build over the edited documents would answer from. Scores
+ * depend on counts and never on slots, so results are identical, not close.
+ * Posting lists that no edit touches are shared with `previous`.
+ */
+export function deriveIndex(
+  previous: Bm25Index,
+  edits: DocumentEdit[]
+): Bm25Index {
+  const ids = previous.ids.slice()
+  const lengths = previous.lengths.slice()
+  const slots = new Map(ids.map((id, slot) => [id, slot]))
+  const free = ids.flatMap((id, slot) => (id === '' ? [slot] : []))
+  const touched: Touched = new Map()
+
+  for (const { before, after } of edits) {
+    const old = before === undefined ? NOTHING : count(before)
+    const now = after === undefined ? NOTHING : count(after)
+    const slot =
+      (before === undefined ? free.pop() : slots.get(before.id)) ?? ids.length
+
+    ids[slot] = after?.id ?? ''
+    lengths[slot] = now.length
+    touch(touched, slot, old, now)
+  }
+
+  const documents = ids.filter(id => id !== '').length
+
+  return {
+    ids,
+    documents,
+    lengths,
+    averageLength: averageOf(lengths, documents),
+    postings: patchedPostings(previous.postings, touched)
+  }
 }
 
 function inverseDocumentFrequency(matching: number, total: number): number {
@@ -233,7 +389,7 @@ function accumulate(
     return
   }
 
-  const idf = inverseDocumentFrequency(list.length, index.ids.length)
+  const idf = inverseDocumentFrequency(list.length, index.documents)
 
   for (let entry = 0; entry < list.length; entry++) {
     const document = list.documents[entry] ?? 0

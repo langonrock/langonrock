@@ -1,8 +1,5 @@
-import { readFile } from 'node:fs/promises'
-
-import { buildTenantIndex } from '../search/tenant.ts'
-import { currentFile } from '../store/paths.ts'
-import { openTenant } from '../store/reader.ts'
+import { buildTenantIndex, deriveTenantIndex } from '../search/tenant.ts'
+import { openTenant, readCurrent } from '../store/reader.ts'
 import { readHead } from './head.ts'
 import { pinReader } from './reader.ts'
 
@@ -22,6 +19,8 @@ interface Entry {
   references: number
   close: () => void
   index?: { date: string; promise: Promise<TenantIndex> }
+  /** The last indexed revision, held until this one derives from it. */
+  base?: Entry
 }
 
 function release(entry: Entry): void {
@@ -29,14 +28,59 @@ function release(entry: Entry): void {
 
   if (entry.references === 0) {
     entry.close()
+
+    if (entry.base !== undefined) {
+      release(entry.base)
+      delete entry.base
+    }
   }
+}
+
+function inheritIndex(entry: Entry, previous: Entry): void {
+  const base = previous.index === undefined ? previous.base : previous
+
+  if (entry.native && base?.native === true) {
+    base.references++
+    entry.base = base
+  }
+}
+
+async function derived(
+  entry: Entry,
+  base: Entry,
+  date: string
+): Promise<TenantIndex | undefined> {
+  try {
+    return base.index?.date === date
+      ? await deriveTenantIndex(
+          await base.index.promise,
+          base.reader,
+          entry.reader
+        )
+      : undefined
+  } catch {
+    return undefined
+  } finally {
+    release(base)
+  }
+}
+
+async function buildIndex(entry: Entry, date: string): Promise<TenantIndex> {
+  const base = entry.base
+
+  delete entry.base
+
+  return (
+    (base === undefined ? undefined : await derived(entry, base, date)) ??
+    buildTenantIndex(entry.reader)
+  )
 }
 
 function indexFor(entry: Entry): Promise<TenantIndex> {
   const date = new Date().toISOString().slice(0, 10)
 
   if (entry.index?.date !== date) {
-    const promise = buildTenantIndex(entry.reader)
+    const promise = buildIndex(entry, date)
 
     entry.index = { date, promise }
     void promise.catch(() => {
@@ -107,9 +151,7 @@ export function createReadCache(root: string, capacity = 16) {
     const target = { root, tenant }
     const head = await readHead(target)
     const native = head !== undefined
-    const snapshot =
-      head?.snapshot ??
-      (await readFile(currentFile(root, tenant), 'utf8')).trim()
+    const snapshot = head?.snapshot ?? (await readCurrent(root, tenant))
     const cached = entries.get(tenant)
     const entry =
       cached?.native === native && cached.reader.snapshot === snapshot
@@ -127,6 +169,7 @@ export function createReadCache(root: string, capacity = 16) {
     const previous = entries.get(tenant)
 
     if (previous !== undefined && previous !== entry) {
+      inheritIndex(entry, previous)
       release(previous)
     }
 

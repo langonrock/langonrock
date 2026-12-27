@@ -33,6 +33,7 @@ export function createReaderCache(root: string) {
       manifest: (bundle?: string) => active().manifest(bundle),
       get: (...args: Parameters<TenantReader['get']>) => active().get(...args),
       bodies: () => active().bodies(),
+      stored: () => active().stored(),
       close: () => {
         closed = true
         finalizer.unregister(reader)

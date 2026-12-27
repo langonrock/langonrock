@@ -1,3 +1,5 @@
+import { InvalidRequestError } from '../db/errors.ts'
+
 const TENANT_ID = /^[a-z0-9][a-z0-9_-]{0,63}$/i
 
 /**
@@ -7,7 +9,7 @@ const TENANT_ID = /^[a-z0-9][a-z0-9_-]{0,63}$/i
  */
 export function assertTenantId(tenant: string): string {
   if (!TENANT_ID.test(tenant)) {
-    throw new Error(
+    throw new InvalidRequestError(
       `invalid tenant id "${tenant}": expected 1-64 chars of [a-z0-9_-]`
     )
   }

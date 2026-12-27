@@ -1,5 +1,5 @@
 import { ConflictError } from './errors.ts'
-import { assertHash } from './format.ts'
+import { assertRequestedHash } from './format.ts'
 import { findCommitted, withHead } from './history.ts'
 import { publish } from './publish.ts'
 import { releasePrepared, verifiedArtifacts } from './verified.ts'
@@ -13,8 +13,8 @@ export async function restore(
   request: RestoreRequest,
   observe?: CommitObserver
 ): Promise<RevisionResult> {
-  assertHash(request.revision)
-  assertHash(request.expectedRevision)
+  assertRequestedHash(request.revision, 'revision')
+  assertRequestedHash(request.expectedRevision, 'expectedRevision')
 
   const candidate = await withHead(target, async base => {
     if (base.revision !== request.expectedRevision) {

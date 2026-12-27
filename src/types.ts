@@ -87,6 +87,11 @@ export interface SyncResult {
  */
 export interface Connection {
   readonly transport: Transport
+  /**
+   * Resolves when the store answers and accepts this connection's token. It
+   * does not need the tenant to exist, so it works before the first write.
+   */
+  ping: () => Promise<void>
   snapshot: () => Promise<string>
   manifest: (bundle?: string) => Promise<string>
   get: (

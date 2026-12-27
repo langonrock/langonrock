@@ -1,5 +1,7 @@
 import { isAbsolute, relative, resolve } from 'node:path'
 
+import { InvalidRequestError } from '../db/errors.ts'
+
 const BUNDLE_NAME = /^[a-z0-9][a-z0-9_-]{0,63}$/i
 const SEGMENT = /^[a-z0-9][a-z0-9._-]*$/i
 const MD_EXTENSION = /\.md$/i
@@ -13,7 +15,7 @@ const MAX_RELATIVE = 200
  */
 export function assertBundleName(bundle: string): string {
   if (!BUNDLE_NAME.test(bundle)) {
-    throw new Error(
+    throw new InvalidRequestError(
       `invalid bundle name "${bundle}": expected 1-64 chars of [a-z0-9_-]`
     )
   }
@@ -23,7 +25,7 @@ export function assertBundleName(bundle: string): string {
 
 function assertSegment(segment: string, path: string): void {
   if (!SEGMENT.test(segment)) {
-    throw new Error(
+    throw new InvalidRequestError(
       `invalid path "${path}": segment "${segment}" is empty, starts with a dot, or has a character outside [a-z0-9._-]`
     )
   }
@@ -38,21 +40,27 @@ function assertSegment(segment: string, path: string): void {
  */
 export function assertConceptPath(path: string): string {
   if (path.length > MAX_RELATIVE) {
-    throw new Error(
+    throw new InvalidRequestError(
       `invalid path "${path}": longer than ${MAX_RELATIVE} characters`
     )
   }
 
   if (path.includes('\0') || path.includes('\\')) {
-    throw new Error(`invalid path "${path}": use forward slashes only`)
+    throw new InvalidRequestError(
+      `invalid path "${path}": use forward slashes only`
+    )
   }
 
   if (path.startsWith('/')) {
-    throw new Error(`invalid path "${path}": must be relative to the bundle`)
+    throw new InvalidRequestError(
+      `invalid path "${path}": must be relative to the bundle`
+    )
   }
 
   if (!MD_EXTENSION.test(path)) {
-    throw new Error(`invalid path "${path}": a concept must be a .md file`)
+    throw new InvalidRequestError(
+      `invalid path "${path}": a concept must be a .md file`
+    )
   }
 
   for (const segment of path.split('/')) {
@@ -75,7 +83,9 @@ export function sourceFile(dir: string, bundle: string, path: string): string {
   const inside = relative(root, target)
 
   if (inside === '' || inside.startsWith('..') || isAbsolute(inside)) {
-    throw new Error(`invalid path "${path}": resolves outside the bundle`)
+    throw new InvalidRequestError(
+      `invalid path "${path}": resolves outside the bundle`
+    )
   }
 
   return target

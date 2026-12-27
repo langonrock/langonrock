@@ -12,10 +12,15 @@
   },
   "exports": {
     ".": "./src/index.ts",
-    "./client": "./src/client/client.ts"
+    "./client": {
+      "types": "./dist/client/types/client/client.d.ts",
+      "bun": "./src/client/client.ts",
+      "default": "./dist/client/client.js"
+    }
   },
   "files": [
     "src",
+    "dist/client",
     "native/*.c",
     "native/*.h",
     "native/README.md",
@@ -30,6 +35,8 @@
     "test": "bun test --parallel",
     "build": "bun scripts/build.ts",
     "build:native": "bun scripts/build-native.ts",
+    "build:client": "bun scripts/build-client.ts",
+    "prepack": "bun run build:client",
     "check:dependencies": "bun scripts/check-runtime-dependencies.ts",
     "check:deadcode": "knip",
     "check:deps": "knip --include unlisted,unresolved,binaries",

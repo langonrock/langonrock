@@ -1,17 +1,11 @@
-import {
-  ConflictError,
-  IndeterminateCommitError,
-  InvalidRequestError,
-  LegacyTenantError,
-  MissingDatabaseError
-} from '../db/errors.ts'
 import { readHead } from '../db/head.ts'
 import { createReadCache, withReader } from '../db/readcache.ts'
 import { searchTenant } from '../search/tenant.ts'
-import { currentFile } from '../store/paths.ts'
+import { assertTenantId, currentFile } from '../store/paths.ts'
 import { databaseResponse } from './dbmsroutes.ts'
 import { databaseBundle, databaseSource } from './dbsources.ts'
-import { HttpError } from './errors.ts'
+import { HttpError, errorResponse } from './errors.ts'
+import { claimSocket } from './lifecycle.ts'
 import { bundlesResponse, sourceResponse } from './sourceroutes.ts'
 
 import type { SearchCache } from '../search/cache.ts'
@@ -20,6 +14,7 @@ import type { SearchOptions, TenantIndex } from '../search/tenant.ts'
 import type { GetOptions } from '../types.ts'
 import type { TenantReader } from '../store/reader.ts'
 import type { PutResult } from '../store/contracts.ts'
+import type { SocketClaim } from './lifecycle.ts'
 import type { Grant } from './tokens.ts'
 
 export type LangonrockServer = ReturnType<typeof Bun.serve>
@@ -40,6 +35,8 @@ const VERBS = new Set([...READ_VERBS, ...WRITE_VERBS])
 const DEFAULT_HOSTNAME = '127.0.0.1'
 
 const DEFAULT_PORT = 7777
+
+const IDLE_TIMEOUT_S = 120
 
 /** Addresses no other machine can reach, so a token on them stays local. */
 const LOOPBACK = new Set([DEFAULT_HOSTNAME, '::1', 'localhost'])
@@ -118,11 +115,19 @@ function toRoute(parts: string[], tenant?: string): Route | undefined {
   return route
 }
 
+function decodeSegment(part: string): string {
+  try {
+    return decodeURIComponent(part)
+  } catch {
+    throw new HttpError(400, 'the path has a malformed percent escape')
+  }
+}
+
 function route(pathname: string): Route | undefined {
   const parts = pathname
     .split('/')
     .filter(part => part !== '')
-    .map(part => decodeURIComponent(part))
+    .map(decodeSegment)
 
   if (parts[0] !== 'v1') {
     return undefined
@@ -133,6 +138,25 @@ function route(pathname: string): Route | undefined {
   return VERBS.has(rest[0] ?? '')
     ? toRoute(rest)
     : toRoute(rest.slice(1), rest[0])
+}
+
+/**
+ * A load balancer has no token and still gets an answer. A caller that sends a
+ * token learns whether it is valid, before it depends on a tenant.
+ */
+function healthResponse(
+  request: Request,
+  tokens: Map<string, Grant>
+): Response {
+  if (
+    tokens.size > 0 &&
+    request.headers.has('authorization') &&
+    !tokens.has(bearer(request))
+  ) {
+    throw new HttpError(401, 'invalid bearer token')
+  }
+
+  return Response.json({ status: 'ok' })
 }
 
 function bearer(request: Request): string {
@@ -164,7 +188,7 @@ function resolveAccess(
       throw new HttpError(401, 'tenant required in path when no tokens exist')
     }
 
-    return { tenant: pathTenant, write: true }
+    return { tenant: assertTenantId(pathTenant), write: true }
   }
 
   const grant = tokens.get(bearer(request))
@@ -323,35 +347,10 @@ async function toResponse(request: Request, cause: unknown): Promise<Response> {
     await request.body?.cancel().catch(() => undefined)
   }
 
-  if (cause instanceof InvalidRequestError) {
-    return new Response(cause.message, { status: 400 })
-  }
-
-  if (cause instanceof HttpError) {
-    return new Response(cause.message, { status: cause.status })
-  }
-
-  if (cause instanceof ConflictError || cause instanceof LegacyTenantError) {
-    return Response.json(
-      { code: cause.code, message: cause.message },
-      { status: 409 }
-    )
-  }
-
-  if (cause instanceof MissingDatabaseError) {
-    return new Response(cause.message, { status: 409 })
-  }
-
-  if (cause instanceof IndeterminateCommitError) {
-    return Response.json(
-      { code: cause.code, message: cause.message, revision: cause.revision },
-      { status: 503 }
-    )
-  }
-
-  const message = cause instanceof Error ? cause.message : String(cause)
-
-  return new Response(message, { status: 404 })
+  return errorResponse(
+    cause,
+    `${request.method} ${URL.parse(request.url)?.pathname ?? 'malformed url'}`
+  )
 }
 
 /**
@@ -518,22 +517,56 @@ function listenerFor(options: ServeOptions): Record<string, unknown> {
   return listener
 }
 
+function listen(
+  claim: SocketClaim | undefined,
+  options: Parameters<typeof Bun.serve>[0]
+): LangonrockServer {
+  try {
+    const server = Bun.serve(options)
+
+    claim?.bound()
+
+    return server
+  } catch (cause) {
+    claim?.release()
+
+    throw claim === undefined ? cause : claim.refusal(cause)
+  }
+}
+
 export function serve(options: ServeOptions): LangonrockServer {
   const tokens = options.tokens ?? new Map<string, Grant>()
 
   assertSafeToBind(options, tokens)
 
   const cache = options.readers ?? createReadCache(options.root)
+  const claim =
+    options.unix === undefined ? undefined : claimSocket(options.unix)
 
-  const server = Bun.serve({
+  const server = listen(claim, {
     ...listenerFor(options),
+    // Outside production Bun answers a crash with source code and paths.
+    development: false,
     // A backstop against something absurd, not the concept limit. The route
     // reads the body and answers 413 itself, which keeps the status and the
     // message the same everywhere and leaves nothing unread on the socket.
     maxRequestBodySize: 17 * 1024 * 1024,
+    // Writes to one tenant wait their turn. Bun cuts a silent connection after
+    // ten seconds by default, which would hide a commit that then succeeds.
+    idleTimeout: IDLE_TIMEOUT_S,
     fetch: async request => {
       try {
-        const matched = route(new URL(request.url).pathname)
+        const pathname = URL.parse(request.url)?.pathname
+
+        if (pathname === undefined) {
+          throw new HttpError(400, 'the request url or host is malformed')
+        }
+
+        if (pathname === '/healthz') {
+          return healthResponse(request, tokens)
+        }
+
+        const matched = route(pathname)
 
         if (matched === undefined) {
           throw new HttpError(404, 'no such route')
@@ -565,10 +598,14 @@ export function serve(options: ServeOptions): LangonrockServer {
 
   const stop = server.stop.bind(server)
 
-  server.stop = close => {
-    cache.close()
+  server.stop = async close => {
+    if (close === true) {
+      cache.close()
+    }
 
-    return stop(close)
+    await stop(close)
+    cache.close()
+    claim?.release()
   }
 
   return server

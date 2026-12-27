@@ -1,3 +1,5 @@
+import { InvalidRequestError } from './errors.ts'
+
 const HASH = /^[a-f0-9]{64}$/
 const HEADER_BYTES = 48
 const MAX_METADATA = 64 * 1024 * 1024
@@ -9,6 +11,18 @@ export function hash(bytes: string | Uint8Array): string {
 export function assertHash(value: unknown): asserts value is string {
   if (typeof value !== 'string' || !HASH.test(value)) {
     throw new Error('database corruption: invalid content digest')
+  }
+}
+
+/** The same shape check for a hash a caller sent, which is not corruption. */
+export function assertRequestedHash(
+  value: unknown,
+  name: string
+): asserts value is string {
+  if (typeof value !== 'string' || !HASH.test(value)) {
+    throw new InvalidRequestError(
+      `${name} must be a 64-character lowercase SHA-256 hash`
+    )
   }
 }
 

@@ -758,9 +758,11 @@ Unmigrated legacy sources
               <li>
                 Native commits publish complete immutable artifacts before one
                 durable HEAD replacement. Validate the expected revision under
-                an OS writer lock. Report failures after replacement as
-                indeterminate with the revision identity. Never use an age-based
-                takeover of a live native lock.
+                an OS writer lock. Prepare an overtaken commit again under that
+                lock, with every document hash checked again. Never do so for a
+                changed document or expected revision. Report failures after
+                replacement as indeterminate with the revision identity. Never
+                use an age-based takeover of a live native lock.
               </li>
               <li>
                 Keep history and source archives out of ordinary read
@@ -822,6 +824,16 @@ Unmigrated legacy sources
                 database-only edits and documents. Migration requires originals
                 and quiescent legacy writers, revalidates sources before
                 publication, and preserves the legacy checkpoint.
+              </li>
+              <li>
+                Send a caller only errors that carry a stable <code>code</code>.
+                Log anything else and answer 500, because its message can name a
+                path on the host. Keep the codes equal for embedded and remote
+                connections.
+              </li>
+              <li>
+                A search index derived from an older revision must equal a full
+                build. Never change a posting list that a published index holds.
               </li>
               <li>
                 Keep embedded and remote <code>Connection</code> results

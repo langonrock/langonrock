@@ -3,6 +3,7 @@ import { mkdir } from 'node:fs/promises'
 import { writeAtomic } from '../store/atomic.ts'
 import { acquireWriteLock } from '../store/lock.ts'
 import { assertTenantId, currentFile } from '../store/paths.ts'
+import { HttpError } from './errors.ts'
 
 export const SOURCES_FILE = 'sources.json'
 
@@ -89,9 +90,10 @@ export async function ensureSource(
   // records. Creating an empty one and compiling it would replace that tenant's
   // whole manifest with a single file, so this is where that stops.
   if (await Bun.file(currentFile(root, tenant)).exists()) {
-    throw new Error(
+    throw new HttpError(
+      409,
       `tenant "${tenant}" already has knowledge compiled from a directory this store does not know: ` +
-        `add it to ${root}/${SOURCES_FILE} before writing, or its source would be replaced by an empty one`
+        `add it to ${SOURCES_FILE} before writing, or its source would be replaced by an empty one`
     )
   }
 

@@ -1,4 +1,6 @@
 import { assertSourceText, decodeText } from '../text.ts'
+import { assertOk } from './errors.ts'
+import { makeCall } from './transport.ts'
 
 import type {
   ConceptSlice,
@@ -14,70 +16,11 @@ import type {
   RevisionPage
 } from '../types.ts'
 import type { Target } from './dsn.ts'
-
-/**
- * Everything here is `fetch` and string handling, with no import that reaches
- * the filesystem. That is what lets an editor built on Node, Electron, Tauri or
- * a browser talk to a langonrock server without shipping the store or Bun.
- */
-type Call = (path: string, init?: RequestInit) => Promise<Response>
+import type { Call } from './transport.ts'
 
 interface Cached {
   etag: string | undefined
   body: string
-}
-
-function makeCall(target: Target): Call {
-  const origin = target.origin ?? 'http://langonrock'
-  const auth =
-    target.token === undefined
-      ? {}
-      : { authorization: `Bearer ${target.token}` }
-  // `unix` is a Bun and Node fetch extension. Elsewhere it is ignored, which is
-  // correct: a browser has no unix socket to reach anyway.
-  const socket = target.transport === 'unix' ? { unix: target.path } : {}
-
-  return (path, init = {}) =>
-    fetch(`${origin}${path}`, {
-      ...init,
-      ...socket,
-      headers: { ...auth, ...(init.headers as Record<string, string>) }
-    } as RequestInit)
-}
-
-function errorDetails(body: string): { code?: unknown; revision?: unknown } {
-  try {
-    const value = JSON.parse(body) as unknown
-
-    return typeof value === 'object' && value !== null ? value : {}
-  } catch {
-    return {}
-  }
-}
-
-async function assertOk(response: Response): Promise<Response> {
-  if (response.ok) {
-    return response
-  }
-
-  const body = (await response.text()).trim()
-  const failure = new Error(
-    `langonrock server returned ${response.status}: ${body}`
-  )
-
-  if (response.headers.get('content-type')?.includes('application/json')) {
-    const details = errorDetails(body)
-
-    if (typeof details.code === 'string') {
-      Object.assign(failure, { code: details.code })
-    }
-
-    if (typeof details.revision === 'string') {
-      Object.assign(failure, { revision: details.revision })
-    }
-  }
-
-  throw failure
 }
 
 function segments(bundle: string, path: string): string {
@@ -276,16 +219,33 @@ function databaseOf(call: Call, prefix: string) {
   }
 }
 
+/**
+ * Everything here is `fetch` and string handling, with no import that reaches
+ * the filesystem. That is what lets an editor built on Node, Electron, Tauri or
+ * a browser talk to a langonrock server without shipping the store or Bun.
+ */
 export function remoteConnection(target: Target): DatabaseConnection {
-  const call = makeCall(target)
+  let closed = false
+  const call = makeCall(target, () => {
+    if (closed) {
+      throw new Error('database connection is closed')
+    }
+  })
   const prefix = target.tenant === undefined ? '/v1' : `/v1/${target.tenant}`
 
   return {
     transport: target.transport,
+    ping: async () => {
+      await assertOk(await call('/healthz'))
+    },
     manifest: manifestOf(call, prefix),
     ...readingOf(call, prefix),
     ...writingOf(call, prefix),
     ...databaseOf(call, prefix),
-    close: () => Promise.resolve()
+    close: () => {
+      closed = true
+
+      return Promise.resolve()
+    }
   }
 }

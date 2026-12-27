@@ -1,13 +1,13 @@
 import { parseManifest } from '../compile/parsed.ts'
 import type { Manifest, ManifestRow } from '../compile/parsed.ts'
-import { createIndexBuilder, search } from './bm25.ts'
+import { createIndexBuilder, deriveIndex, search } from './bm25.ts'
 import { bestWindowStart } from './window.ts'
 
 export type { SearchOptions } from '../types.ts'
 
-import type { TenantReader } from '../store/reader.ts'
+import type { StoredBodies, TenantReader } from '../store/reader.ts'
 import type { ConceptSlice, SearchOptions } from '../types.ts'
-import type { Bm25Index, Document } from './bm25.ts'
+import type { Bm25Index, Document, DocumentEdit } from './bm25.ts'
 
 export const DEFAULT_K = 8
 
@@ -22,6 +22,9 @@ export interface TenantIndex {
   index: Bm25Index
 }
 
+/** Past this share of changed documents, a full build costs less. */
+const DERIVE_LIMIT = 0.25
+
 /**
  * The searchable text is the concept's names (id and frontmatter title), the
  * manifest row, and the body, minus the links column. Link targets are ids,
@@ -30,6 +33,18 @@ export interface TenantIndex {
  * strips it from the document, and without this fold a carefully titled
  * concept retrieves worse than an untitled one.
  */
+function searchable(
+  reader: TenantReader,
+  manifest: Manifest,
+  id: string
+): Omit<Document, 'text'> {
+  const title = reader.titles.get(id)
+  const names = title === undefined ? id : `${id} ${title}`
+  const fields = manifest.rows.get(id)?.cells.slice(1, -1).join(' ') ?? ''
+
+  return fields === '' ? { id, names } : { id, names, fields }
+}
+
 export async function buildTenantIndex(
   reader: TenantReader
 ): Promise<TenantIndex> {
@@ -37,22 +52,103 @@ export async function buildTenantIndex(
   const builder = createIndexBuilder()
 
   for (const [id, text] of await reader.bodies()) {
-    const title = reader.titles.get(id)
-    const names = title === undefined ? id : `${id} ${title}`
-    const cells = manifest.rows.get(id)?.cells.slice(1, -1).join(' ') ?? ''
-    const document: Document = { id, names, text }
-
-    if (cells !== '') {
-      document.fields = cells
-    }
-
-    builder.add(document)
+    builder.add({ ...searchable(reader, manifest, id), text })
   }
 
   return {
     snapshot: reader.snapshot,
     manifest,
     index: builder.build()
+  }
+}
+
+interface Side {
+  reader: TenantReader
+  manifest: Manifest
+  bodies: StoredBodies
+}
+
+function documentOf(side: Side, id: string): Document | undefined {
+  return side.bodies.bytes(id) === undefined
+    ? undefined
+    : {
+        ...searchable(side.reader, side.manifest, id),
+        text: side.bodies.text(id)
+      }
+}
+
+/**
+ * Compares the stored bytes themselves. A checksum in the directory is only 32
+ * bits, and trusting it would let two different bodies pass for one.
+ */
+function sameDocument(before: Side, after: Side, id: string): boolean {
+  const old = before.bodies.bytes(id)
+  const now = after.bodies.bytes(id)
+
+  if (old === undefined || now === undefined || Buffer.compare(old, now)) {
+    return false
+  }
+
+  const left = searchable(before.reader, before.manifest, id)
+  const right = searchable(after.reader, after.manifest, id)
+
+  return left.names === right.names && left.fields === right.fields
+}
+
+/** Undefined when so much differs that a full build is the cheaper way. */
+function editsBetween(before: Side, after: Side): DocumentEdit[] | undefined {
+  const changed = [
+    ...new Set([...before.reader.ids, ...after.reader.ids])
+  ].filter(id => !sameDocument(before, after, id))
+
+  if (changed.length > after.reader.ids.length * DERIVE_LIMIT) {
+    return undefined
+  }
+
+  return changed.map(id => {
+    const old = documentOf(before, id)
+    const now = documentOf(after, id)
+
+    return {
+      ...(old === undefined ? {} : { before: old }),
+      ...(now === undefined ? {} : { after: now })
+    }
+  })
+}
+
+/**
+ * Indexes a new snapshot from the index of an older one of the same tenant and
+ * the same day, reading only what differs. Undefined when too much does.
+ */
+export async function deriveTenantIndex(
+  built: TenantIndex,
+  older: TenantReader,
+  reader: TenantReader
+): Promise<TenantIndex | undefined> {
+  const manifest = parseManifest(await reader.manifest())
+  const before = await older.stored()
+
+  try {
+    const after = await reader.stored()
+
+    try {
+      const edits = editsBetween(
+        { reader: older, manifest: built.manifest, bodies: before },
+        { reader, manifest, bodies: after }
+      )
+
+      return edits === undefined
+        ? undefined
+        : {
+            snapshot: reader.snapshot,
+            manifest,
+            index: deriveIndex(built.index, edits)
+          }
+    } finally {
+      after.release()
+    }
+  } finally {
+    before.release()
   }
 }
 
