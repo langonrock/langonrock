@@ -18,26 +18,32 @@ jobs:
           - runner: macos-latest
             target: bun-darwin-arm64
             artifact: langonrock-darwin-arm64
+            adapter: darwin-arm64
             smoke: true
           - runner: macos-15-intel
             target: bun-darwin-x64
             artifact: langonrock-darwin-x64
+            adapter: darwin-x64
             smoke: true
           - runner: ubuntu-latest
             target: bun-linux-x64
             artifact: langonrock-linux-x64
+            adapter: linux-x64
             smoke: true
           - runner: ubuntu-24.04-arm
             target: bun-linux-arm64
             artifact: langonrock-linux-arm64
+            adapter: linux-arm64
             smoke: true
           - runner: windows-latest
             target: bun-windows-x64
             artifact: langonrock-windows-x64.exe
+            adapter: win32-x64
             smoke: true
           - runner: windows-11-arm
             target: bun-windows-arm64
             artifact: langonrock-windows-arm64.exe
+            adapter: win32-arm64
             smoke: true
 
     steps:
@@ -92,6 +98,12 @@ jobs:
           path: dist/${{ matrix.artifact }}
           if-no-files-found: error
 
+      - uses: actions/upload-artifact@v4
+        with:
+          name: adapter-${{ matrix.adapter }}
+          path: native/bin/store-platform.node
+          if-no-files-found: error
+
   release:
     needs: build
     runs-on: ubuntu-latest
@@ -99,8 +111,22 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.2
+
+      - run: bun install --frozen-lockfile
+
       - uses: actions/download-artifact@v4
         with:
+          pattern: adapter-*
+          path: adapters
+
+      - run: bun scripts/pack-npm.ts --adapters adapters --out dist
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: langonrock-*
           path: dist
           merge-multiple: true
 
@@ -118,3 +144,107 @@ jobs:
             --title "$GITHUB_REF_NAME" \
             --generate-notes \
             dist/langonrock-* dist/SHA256SUMS
+
+  # npm accepts this workflow without a stored token once each package names it
+  # as a trusted publisher. docs/releasing.md has the one-time setup.
+  npm:
+    needs: release
+    if: vars.NPM_TRUSTED_PUBLISHING == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+
+      - name: Publish the tarballs of this release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          version="${GITHUB_REF_NAME#v}"
+          npm install --global npm@11
+          gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --pattern '*.tgz'
+
+          for name in langonrock-client langonrock; do
+            if npm view "$name@$version" version >/dev/null 2>&1; then
+              echo "$name@$version is already published"
+            else
+              npm publish "./$name-$version.tgz" --access public
+            fi
+          done
+
+  image:
+    needs: release
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        include:
+          - runner: ubuntu-latest
+            arch: amd64
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Build and push the image of this architecture
+        run: |
+          set -eu
+          image="ghcr.io/$GITHUB_REPOSITORY:${GITHUB_REF_NAME#v}-${{ matrix.arch }}"
+          echo '${{ github.token }}' | docker login ghcr.io --username '${{ github.actor }}' --password-stdin
+          docker build --tag "$image" .
+          docker push "$image"
+
+  registry:
+    needs: image
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    env:
+      MCP_PUBLISHER: https://github.com/modelcontextprotocol/registry/releases/download/v1.8.28/mcp-publisher_linux_amd64.tar.gz
+      MCP_PUBLISHER_SHA256: 8ba42ca239ce11eea875c006dd258e7992ee0bbac2ebc8adcb3a5aeeb9493943
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Join both architectures under one tag
+        run: |
+          set -eu
+          image="ghcr.io/$GITHUB_REPOSITORY"
+          version="${GITHUB_REF_NAME#v}"
+          echo '${{ github.token }}' | docker login ghcr.io --username '${{ github.actor }}' --password-stdin
+          docker buildx imagetools create --tag "$image:$version" --tag "$image:latest" \
+            "$image:$version-amd64" "$image:$version-arm64"
+          docker logout ghcr.io
+
+      # The first image of an organization is private until an owner changes it.
+      - name: Check that anyone can pull the image
+        run: |
+          docker buildx imagetools inspect "ghcr.io/$GITHUB_REPOSITORY:${GITHUB_REF_NAME#v}" >/dev/null || {
+            echo '::error::The image is private. Make it public, then rerun this job. See docs/releasing.md'
+            exit 1
+          }
+
+      - name: Publish to the MCP registry
+        run: |
+          set -eu
+          version="${GITHUB_REF_NAME#v}"
+          curl -fsSL "$MCP_PUBLISHER" -o publisher.tgz
+          echo "$MCP_PUBLISHER_SHA256  publisher.tgz" | sha256sum --check
+          tar -xzf publisher.tgz mcp-publisher
+          jq --arg version "$version" \
+            '.version = $version | .packages[0].identifier = "ghcr.io/langonrock/langonrock:" + $version' \
+            server.json > server.release.json
+          mv server.release.json server.json
+          ./mcp-publisher login github-oidc
+          ./mcp-publisher publish --skip-existing

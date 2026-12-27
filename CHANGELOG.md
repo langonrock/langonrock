@@ -4,6 +4,15 @@
 
 Released on 2026-12-27, together with the native document DBMS below.
 
+### Distribution
+
+- The release carries two npm tarballs. `langonrock` holds the compiled adapter for
+  six platforms, so it needs no C compiler. `langonrock-client` is the remote client
+  alone, with no dependencies.
+- A container image for `amd64` and `arm64`. See [Docker](docs/docker.md).
+- A `server.json` for the MCP registry.
+- Binaries for Intel Macs have a valid signature again.
+
 ### Fixes
 
 - Concurrent writes to different documents of one tenant now all commit. Before,
@@ -18,6 +27,7 @@ Released on 2026-12-27, together with the native document DBMS below.
 - A request may take longer than ten seconds without losing its connection.
 - `langonrock mcp` exits when its client does. Before, it kept running.
 - `langonrock mcp` and connection string errors no longer print the token.
+- A command with no output no longer empties the file that its output appends to.
 
 ### Features
 
