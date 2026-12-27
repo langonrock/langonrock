@@ -1,9 +1,10 @@
 # Architecture
 
 This map describes the code in this repository. [README.md](../../../README.md)
-is the user guide. [DESIGN.md](../../../DESIGN.md) records design rationale and
-earlier proposals; verify current behavior in source and tests before using it
-as an API specification.
+is the entry point, and the user guide is <https://langonrock.com/docs>.
+[DESIGN.md](../../../DESIGN.md) records design rationale and earlier proposals;
+verify current behavior in source and tests before using it as an API
+specification.
 
 ## Entry points
 
@@ -164,7 +165,7 @@ the transaction result directly; only legacy mutations require a follow-up sync.
 
 - [Project entry](../SKILL.md)
 - [Verification by affected layer](verification.md)
-- [Public usage and protocol](../../../README.md)
+- [Public usage and protocol](https://langonrock.com/docs)
 - [Historical design rationale](../../../DESIGN.md)
 - [Native database operations](../../../docs/dbms.md)
 - [Visual HTML version](architecture.html)
