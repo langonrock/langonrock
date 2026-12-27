@@ -195,8 +195,20 @@ export function parseDsn(dsn: string): Target {
   return target
 }
 
+/** With two slashes, a URL takes the first part of a path for a host. */
+function assertNoHost(url: URL): void {
+  if (url.host !== '') {
+    throw new Error(
+      `"${url.protocol}//${url.host}${url.pathname}" names a host, not a path: ` +
+        `write an absolute path after three slashes, as in ${url.protocol}///abs/path`
+    )
+  }
+}
+
 function socketPath(transport: Transport, url: URL): string {
   if (transport !== 'npipe') {
+    assertNoHost(url)
+
     return toFsPath(url.pathname)
   }
 

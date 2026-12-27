@@ -140,6 +140,14 @@ describe('open', () => {
     expect(() => open('okf+npipe://./pipe/okf')).toThrow('loopback TCP')
   })
 
+  test.each([
+    'okf://./data?tenant=acme',
+    'okf://data?tenant=acme',
+    'okf+unix://tmp/okf.sock?tenant=acme'
+  ])('refuses %s instead of dropping part of its path', dsn => {
+    expect(() => parseDsn(dsn)).toThrow('three slashes')
+  })
+
   test('requires a tenant for an embedded dsn', () => {
     expect(() => open('okf:///var/data')).toThrow('needs ?tenant=')
   })

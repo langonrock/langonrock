@@ -19,7 +19,9 @@ const NPIPE_UNSUPPORTED =
   'npipe transport is unavailable: Bun.serve has no Windows named pipe support. ' +
   'On Windows run the daemon on loopback TCP and connect with okf+http://127.0.0.1:PORT?token=...'
 
-function embeddedConnection(target: Target): DatabaseConnection {
+export function embeddedConnection(
+  target: Pick<Target, 'path' | 'tenant'>
+): DatabaseConnection {
   if (target.tenant === undefined) {
     throw new Error('embedded dsn needs ?tenant=')
   }
