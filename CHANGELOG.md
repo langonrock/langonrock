@@ -254,7 +254,7 @@ performance acceptance has not passed.
 | Types, lint, formatting, and dependency checks          | Pass.                                                        |
 | Native build and standalone/source-package smoke checks | Pass locally.                                                |
 | Maintenance, concurrency, and recovery benchmark        | Thirty verified repetitions, ten per dataset size.           |
-| Linux and Windows execution                             | Pending; CI configuration is not execution evidence.         |
+| Linux and Windows execution                             | Passed in CI on 2026-12-27, after the correction in #13.     |
 | Overall release acceptance                              | Open due to performance uncertainty and platform validation. |
 
 Timings measure engine calls and exclude HTTP/MCP overhead. Processes are fresh,
