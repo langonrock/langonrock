@@ -207,6 +207,11 @@ function exitCode(flags: Flags, diagnostics: Diagnostic[]): number {
 }
 
 async function emit(text: string, out: string | undefined): Promise<void> {
+  // Writing nothing to stdout truncates the file it is redirected to.
+  if (text === '' && out === undefined) {
+    return
+  }
+
   await Bun.write(out === undefined ? Bun.stdout : out, text)
 }
 

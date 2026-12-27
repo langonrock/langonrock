@@ -1,7 +1,9 @@
 import { afterAll, describe, expect, test } from 'bun:test'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, open, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+
+import { open as connect } from '../src/client/connection.ts'
 
 const CLI = `${import.meta.dir}/../src/cli.ts`
 const FIXTURE = `${import.meta.dir}/fixtures/sales`
@@ -55,6 +57,29 @@ describe('cli', () => {
 
     expect(result.code).toBe(1)
     expect(result.stdout.startsWith('# bundle: sales\n')).toBe(true)
+  })
+
+  test('a command with no output leaves the file it appends to alone', async () => {
+    const dsn = `okf://${join(scratch, 'append')}?tenant=t`
+    const log = join(scratch, 'append.log')
+    const file = await open(log, 'a')
+
+    await connect(dsn).writeSource('docs', 'a.md', '# A\n')
+
+    try {
+      await file.write('precious\n')
+
+      const child = Bun.spawn(['bun', CLI, 'query', dsn, 'get', 'missing'], {
+        stdout: file.fd,
+        stderr: 'ignore'
+      })
+
+      expect(await child.exited).toBe(1)
+    } finally {
+      await file.close()
+    }
+
+    expect(await Bun.file(log).text()).toBe('precious\n')
   })
 
   test('--out writes a file and keeps stdout clean', async () => {
