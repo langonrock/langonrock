@@ -1,13 +1,37 @@
+import { createRequire } from 'node:module'
 import { dirname } from 'node:path'
 
 import { BusyError } from './errors.ts'
 
 import type NativeBinding from '../../native/bin/store-platform.node'
 
-// Bun requires a direct require to load and embed a Node-API addon.
-const binding =
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  require('../../native/bin/store-platform.node') as typeof NativeBinding
+function loadPrebuilt(cause: unknown): typeof NativeBinding {
+  const target = `${process.platform}-${process.arch}`
+
+  try {
+    return createRequire(import.meta.url)(
+      `../../native/prebuilt/${target}/store-platform.node`
+    ) as typeof NativeBinding
+  } catch {
+    throw new Error(
+      `langonrock has no native adapter for ${target}: build it with a C ` +
+        'compiler by running scripts/build-native.ts from the package',
+      { cause }
+    )
+  }
+}
+
+function loadBinding(): typeof NativeBinding {
+  try {
+    // Bun requires a direct require to load and embed a Node-API addon.
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    return require('../../native/bin/store-platform.node') as typeof NativeBinding
+  } catch (cause) {
+    return loadPrebuilt(cause)
+  }
+}
+
+const binding = loadBinding()
 
 export function tryLock(
   path: string,
