@@ -124,9 +124,9 @@ describe('watchTenant', () => {
     await writeFile(join(source, 'ops', 'deploy.md'), md('Deploy.'))
 
     // Wait on the observable outcome, not a sync counter. Startup events can
-    // land an extra sync before the new folder exists, which would satisfy a
-    // count-based wait while the tree is still one bundle.
-    await waitFor(() => syncs.at(-1)?.bundles.length === 2)
+    // land an extra sync before the new folder exists, and a slow runner can
+    // sync the new folder before its file exists.
+    await waitFor(() => syncs.at(-1)?.concepts === 2)
 
     expect(syncs.at(-1)?.bundles).toEqual(['ops', 'sales'])
     expect((await openTenant(root, 'acme')).ids.sort()).toEqual([
@@ -160,7 +160,7 @@ describe('watchTenant', () => {
       )
     }
 
-    await waitFor(() => syncs.length > before)
+    await waitFor(() => syncs.at(-1)?.concepts === 13)
     await Bun.sleep(300)
 
     const rebuilds = syncs.length - before
