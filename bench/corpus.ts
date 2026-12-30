@@ -163,7 +163,7 @@ function frontmatter(concept: GeneratedConcept, random: () => number): string {
     'generated: 2026-05-20T09:00:00Z',
     `verified: 2026-0${1 + Math.floor(random() * 6)}-01`,
     `status: ${pick(random, STATUS)}`,
-    'stale_after: 2026-12-01'
+    'stale_after: 2099-12-01'
   ]
 
   if (concept.grain !== '-') {
