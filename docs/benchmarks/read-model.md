@@ -2,11 +2,19 @@
 
 The tables below measure the read model and the serving layer. They were rerun on 2026-10-01 with Bun 1.4.2 on an Apple M1 Pro, and every timing is the median of three runs. Token counts do not vary between runs.
 
+A second run on 2026-12-30 used version 0.3.1 with the date fix described below, the same Bun version and the same processor. Every token count and every retrieval score is the same. The timings move in both directions, as they do between two runs of the same code. The tables keep the first run.
+
+Only the two edit rows at 5,000 concepts changed clearly. A sync after one edit takes 132 ms, not 167, and an edit is visible after 129 ms, not 172. The code of the first run now takes 124 and 127 ms, so the machine changed, not the code.
+
 The native engine's comparison against the pre-conversion commit lives in the [DBMS performance report](dbms.md), with its [measurement protocol](../../bench/dbms/README.md) and [verification record](../../walkthrough.md). On Bun 1.3.12, thirty pairs per size left 109 metrics passing and five inconclusive. A ten-pair [capture on Bun 1.4.2](../../bench/results/dbms/bun-1.4.2.md) fails open latency at 500 and 5,000 concepts, 34 to 68 percent above the baseline. Both sides open faster on 1.4.2 than on 1.3.12, but the baseline gained more. Performance acceptance is still open. Every capture ran on macOS.
+
+A [second capture on Bun 1.4.2](../../bench/results/dbms/bun-1.4.2-2026-12-30.md), from 2026-12-30, fails open latency at the same sizes, 41 to 115 percent above the baseline. It also fails import latency at 500 concepts, where the median is 30 percent above. The engine of the first capture now fails import by the same margin. The baseline became faster on this machine, and the engine did not.
 
 The reference corpus is generated to match the shape of Google's OKF samples. Each concept has v0.2 frontmatter, prose written for people, `# Schema` and `# Joins` headings and links to other concepts, at about 2 KB. Twenty fixed questions have a stated ground truth, and the bench charges both paths for delivering the same concepts. The baseline is the OKF reference consumption pattern, which reads `index.md`, reads a concept and follows its links. It runs the same BM25 this project uses over the raw Markdown, and it navigates perfectly, never taking a wrong turn.
 
 Run `bun bench/run.ts [profile] [bundles] [concepts per bundle]` to reproduce these. It prints one JSON line. `1 500` gives the token tables, `10 500` and `40 500` the scale rows, and a profile name [the other document shapes](#document-shape).
+
+The generated concepts expire in 2099, so the date of a run does not change its result. In version 0.3.1 and earlier, they expired on 2026-12-01. If you run one of those versions after that date, a session costs 65,221 tokens, not 64,355. The [cost of expired concepts](#expired-concepts) gives the reason.
 
 ## Tokens, 500 concepts in one bundle
 
@@ -57,7 +65,20 @@ The store has two strategies and the benchmark bills both. Keeping the manifest 
 
 `get` is flat. A batched fetch of three sections costs the same 0.04 ms on twenty thousand concepts as on five hundred. Compiling, indexing, search and the whole-manifest read grow with the corpus. None of it is where the time goes. One saved model round trip is worth about a second, three to four orders of magnitude more than any read in this table.
 
-Memory is not in that table. The store keeps one BM25 index in memory per snapshot. It takes 1.1 MB of heap at 500 concepts, 8.1 MB at 5,000 and 32 MB at 20,000. In the DBMS bench, a fresh process that opens 20,000 concepts, builds the index and searches peaks at 0.36 GB resident. The index build streams the bodies off a single read of the snapshot's blob region, and `serve` rebuilds the index right after each sync, so the first search after a save does not pay for it.
+### Expired concepts
+
+The table above has no expired concepts. After its `stale_after` date, a concept without an explicit status shows `stale` in the manifest. The snapshot does not change, so the reader writes this status again on each read. This table shows the cost when every concept is past its date.
+
+| Whole manifest       |     500 |   5,000 |  20,000 |
+| -------------------- | ------: | ------: | ------: |
+| Read, none expired   | 0.03 ms | 0.11 ms | 0.44 ms |
+| Read, all expired    | 0.21 ms | 1.95 ms |  8.8 ms |
+| Tokens, none expired |  20,549 | 205,851 | 835,922 |
+| Tokens, all expired  |  20,882 | 209,125 | 849,134 |
+
+### Memory
+
+Memory is not in the latency table. The store keeps one BM25 index in memory per snapshot. It takes 1.1 MB of heap at 500 concepts, 8.1 MB at 5,000 and 32 MB at 20,000. In the DBMS bench, a fresh process that opens 20,000 concepts, builds the index and searches peaks at 0.36 GB resident. The index build streams the bodies off a single read of the snapshot's blob region, and `serve` rebuilds the index right after each sync, so the first search after a save does not pay for it.
 
 ## Retrieval accuracy
 

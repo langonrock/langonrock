@@ -146,6 +146,8 @@ the report does not select the fastest capture among repeated unchanged builds.
 | [final-integrated-combined](../../bench/results/dbms/final-integrated-combined.md) | After extensions, 500-concept open p95 remained inconclusive. This precedes source-fidelity and packaging corrections.                                       |
 | [final-fidelity-v2](../../bench/results/dbms/final-fidelity-v2.md)                 | Ten pairs at each size; all 5,000/20,000 rows passed, but 500-concept open p50 was inconclusive. This precedes the final validation/publication-error fixes. |
 | [operations-v1](../../bench/results/dbms/operations-v1.md)                         | Thirty verified maintenance repetitions, ten per size, before those final fixes.                                                                             |
+| [bun-1.4.2](../../bench/results/dbms/bun-1.4.2.md)                                 | Ten pairs at each size on Bun 1.4.2. Open latency fails at 500 and 5,000 concepts.                                                                           |
+| [bun-1.4.2-2026-12-30](../../bench/results/dbms/bun-1.4.2-2026-12-30.md)           | Ten pairs at each size with version 0.3.1. Open latency fails at 500 and 5,000 concepts, and import latency fails at 500.                                    |
 
 ## Disk and schema accounting
 
