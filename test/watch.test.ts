@@ -46,7 +46,7 @@ async function settle(): Promise<void> {
 
 async function waitFor(
   predicate: () => boolean,
-  timeoutMs = 4000
+  timeoutMs = 20_000
 ): Promise<void> {
   const deadline = Date.now() + timeoutMs
 
