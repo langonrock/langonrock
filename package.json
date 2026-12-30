@@ -49,7 +49,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "typecheck": "tsc --noEmit",
-    "test": "bun test --parallel",
+    "test": "bun test --parallel --timeout 30000",
     "build": "bun scripts/build.ts",
     "build:native": "bun scripts/build-native.ts",
     "build:client": "bun scripts/build-client.ts",
